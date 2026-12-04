@@ -1,0 +1,15 @@
+# local notes for work with coding agents, kept out of the repository
+docs/agent/
+.claude/
+CLAUDE.md
+AGENTS.md
+
+# build output (when building from inside this tree by mistake)
+output/
+dl/
+
+# editors
+*~
+*.swp
+.vscode/
+.idea/

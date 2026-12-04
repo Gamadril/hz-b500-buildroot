@@ -1,0 +1,6 @@
+config BR2_PACKAGE_AB5301B
+	bool "ab5301b"
+	help
+	  Controller for the AB5301B audio/Bluetooth companion of the
+	  HZ-B500 (UART4): source, volume, mute and built-in speaker of
+	  the analog path from the codec's headphone output.

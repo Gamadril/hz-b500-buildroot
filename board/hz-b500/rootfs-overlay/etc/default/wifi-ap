@@ -1,0 +1,6 @@
+# Wi-Fi access point for wireless Android Auto (SSV6006C on SDC1).
+# The WPA2 passphrase is generated on first boot: /etc/wifi-ap.psk
+SSID=HZ-B500
+CHANNEL=36		# 5 GHz, as the stock unit
+COUNTRY=DE		# regulatory domain; 5 GHz AP needs a country
+ADDRESS=192.168.43.1	# /24, DHCP .100-.120 without router/DNS

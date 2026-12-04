@@ -1,0 +1,14 @@
+# Builds LVGL (all sources, as configured by lv_conf.h) plus the HZ-B500 UI.
+CC ?= gcc
+
+override CFLAGS += -DLV_CONF_INCLUDE_SIMPLE -I. -Wno-unused-parameter
+override LDLIBS += -lfreetype -lm -lpthread
+
+SRCS := $(shell find src -name '*.c') main.c dashboard.c
+OBJS := $(SRCS:.c=.o)
+
+hz-ui: $(OBJS)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS) $(LDLIBS)
+
+clean:
+	rm -f $(OBJS) hz-ui

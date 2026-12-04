@@ -1,0 +1,54 @@
+From: hz-b500 <hz-b500@localhost>
+Subject: [PATCH] kmssink: source rectangle in buffer pixels
+
+For video with non-square pixels (anamorphic PAL DVD rips, 720x576 at
+16:9) GST_VIDEO_SINK_WIDTH is the display-ratio width (1467). It was used
+as the plane source width, outside the 720 pixel wide framebuffer, so
+drmModeSetPlane failed with ENOSPC. Use the video info size instead.
+---
+--- a/sys/kms/gstkmssink.c	2026-12-03 21:32:49.556273412 +0100
++++ b/sys/kms/gstkmssink.c	2026-12-03 21:33:43.963387015 +0100
+@@ -1887,7 +1887,6 @@
+   GstVideoInfo *vinfo;
+   GstVideoCropMeta *crop;
+   GstVideoRectangle src = { 0, };
+-  gint video_width, video_height;
+   GstVideoRectangle dst = { 0, };
+   GstVideoRectangle result;
+   GstFlowReturn res;
+@@ -1899,13 +1898,13 @@
+   if (buf) {
+     buffer = gst_kms_sink_get_input_buffer (self, buf);
+     vinfo = &self->vinfo;
+-    video_width = src.w = GST_VIDEO_SINK_WIDTH (self);
+-    video_height = src.h = GST_VIDEO_SINK_HEIGHT (self);
++    src.w = GST_VIDEO_SINK_WIDTH (self);
++    src.h = GST_VIDEO_SINK_HEIGHT (self);
+   } else if (self->last_buffer) {
+     buffer = gst_buffer_ref (self->last_buffer);
+     vinfo = &self->last_vinfo;
+-    video_width = src.w = self->last_width;
+-    video_height = src.h = self->last_height;
++    src.w = self->last_width;
++    src.h = self->last_height;
+   }
+ 
+   /* Make sure buf is not used accidentally */
+@@ -1948,12 +1947,15 @@
+   result.x += self->render_rect.x;
+   result.y += self->render_rect.y;
+ 
++  /* the source rectangle is in buffer pixels: the sink width/height are
++   * the display-ratio size (e.g. 1467x576 for anamorphic 720x576), which
++   * lies outside the framebuffer (drmModeSetPlane: ENOSPC) */
+   if (crop) {
+     src.w = crop->width;
+     src.h = crop->height;
+   } else {
+-    src.w = video_width;
+-    src.h = video_height;
++    src.w = GST_VIDEO_INFO_WIDTH (vinfo);
++    src.h = GST_VIDEO_INFO_HEIGHT (vinfo);
+   }
+ 
+   /* handle out of screen case */

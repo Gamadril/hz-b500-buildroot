@@ -1,0 +1,35 @@
+From: hz-b500 <hz-b500@localhost>
+Subject: [PATCH] drm/sun4i: tcon: optional red/blue swap for RGB panels
+
+LCD_CTL_REG bit 23 (LCD_RB_SWAP, D1s user manual 5.1.6.8) swaps red and
+blue in FIFO1. The HZ-B500 panel needs it (Tina: lcd_rb_swap = 1); enable
+it with the "allwinner,rb-swap" property on the TCON node.
+---
+diff -Naur a/drivers/gpu/drm/sun4i/sun4i_tcon.c b/drivers/gpu/drm/sun4i/sun4i_tcon.c
+--- a/drivers/gpu/drm/sun4i/sun4i_tcon.c	2026-12-02 08:32:34.169504853 +0100
++++ b/drivers/gpu/drm/sun4i/sun4i_tcon.c	2026-12-02 08:32:34.183990841 +0100
+@@ -526,6 +526,13 @@
+ 	/* Set dithering if needed */
+ 	sun4i_tcon0_mode_set_dithering(tcon, connector);
+ 
++	/* Panel wired with red and blue swapped */
++	regmap_update_bits(tcon->regs, SUN4I_TCON0_CTL_REG,
++			   SUN4I_TCON0_CTL_RB_SWAP,
++			   of_property_read_bool(tcon->dev->of_node,
++						 "allwinner,rb-swap") ?
++			   SUN4I_TCON0_CTL_RB_SWAP : 0);
++
+ 	/* Adjust clock delay */
+ 	clk_delay = sun4i_tcon_get_clk_delay(mode, 0);
+ 	regmap_update_bits(tcon->regs, SUN4I_TCON0_CTL_REG,
+diff -Naur a/drivers/gpu/drm/sun4i/sun4i_tcon.h b/drivers/gpu/drm/sun4i/sun4i_tcon.h
+--- a/drivers/gpu/drm/sun4i/sun4i_tcon.h	2026-12-02 08:32:34.169611655 +0100
++++ b/drivers/gpu/drm/sun4i/sun4i_tcon.h	2026-12-02 08:32:34.174572578 +0100
+@@ -53,6 +53,7 @@
+ #define SUN4I_TCON0_CTL_REG			0x40
+ #define SUN4I_TCON0_CTL_TCON_ENABLE			BIT(31)
+ #define SUN4I_TCON0_CTL_IF_MASK				GENMASK(25, 24)
++#define SUN4I_TCON0_CTL_RB_SWAP				BIT(23)
+ #define SUN4I_TCON0_CTL_IF_8080				(1 << 24)
+ #define SUN4I_TCON0_CTL_CLK_DELAY_MASK			GENMASK(8, 4)
+ #define SUN4I_TCON0_CTL_CLK_DELAY(delay)		((delay << 4) & SUN4I_TCON0_CTL_CLK_DELAY_MASK)

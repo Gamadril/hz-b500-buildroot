@@ -1,0 +1,21 @@
+#!/bin/sh
+# Vehicle data from can0: /var/run/vehicle/state, night, steering-wheel keys,
+# system clock from the car (settings: /data/vehicle,
+# seeded from /etc/default/vehicle by S00data).
+if [ -r /data/vehicle ]; then . /data/vehicle; else . /etc/default/vehicle; fi
+PID=/var/run/vehicled.pid
+case "$1" in
+start)
+	start-stop-daemon -S -b -m -p $PID -x /usr/sbin/vehicled -- \
+		--fuel-capacity-litres "${FUEL_LITRES:-63}" --speed-clock-hz "${SPEED_CLOCK_HZ:-4000}"
+	;;
+stop)
+	start-stop-daemon -K -q -p $PID
+	;;
+restart)
+	"$0" stop; sleep 1; "$0" start
+	;;
+*)
+	echo "Usage: $0 {start|stop|restart}" >&2; exit 1
+	;;
+esac

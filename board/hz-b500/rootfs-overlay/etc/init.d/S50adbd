@@ -1,0 +1,12 @@
+#!/bin/sh
+# Wireless ADB: without a USB gadget adbd listens on TCP port 5555 (all
+# interfaces; in practice the Wi-Fi AP, 192.168.43.1). No ADB key check
+# (android-tools 4.2.2): whoever is on the WPA2 access point gets a root
+# shell. Root is read-only: push to /tmp or /data.
+#   adb connect 192.168.43.1:5555
+case "$1" in
+	start) start-stop-daemon -S -b -m -p /var/run/adbd.pid -x /usr/bin/adbd ;;
+	stop) start-stop-daemon -K -q -p /var/run/adbd.pid ;;
+	restart) "$0" stop; sleep 1; "$0" start ;;
+	*) echo "Usage: $0 {start|stop|restart}" >&2; exit 1 ;;
+esac

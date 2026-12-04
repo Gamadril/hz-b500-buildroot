@@ -1,0 +1,9 @@
+config BR2_PACKAGE_SSV6X5X
+	bool "ssv6x5x"
+	depends on BR2_LINUX_KERNEL
+	help
+	  iComm SSV6006C / SV6256P SDIO Wi-Fi (SDIO ID 3030:3030),
+	  out-of-tree mac80211 driver ported to Linux 6.x/7.x, with its
+	  firmware (ssv6x5x-sw.bin) and configuration in /lib/firmware.
+
+	  https://github.com/cdhigh/armbian_sv6256p

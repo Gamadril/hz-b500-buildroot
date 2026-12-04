@@ -1,0 +1,123 @@
+# HZ-B500 — mainline Linux for an Allwinner F133 car head unit
+
+A [Buildroot](https://buildroot.org) external tree (`BR2_EXTERNAL`) for the
+HZ-B500 head unit (Allwinner F133-B / D1s, RISC-V C906, 64 MB DDR2,
+1024×600 touch display). It replaces the stock Melis firmware with mainline
+Linux, a native LVGL user interface and a wired/wireless Android Auto receiver.
+
+Linux runs from the SD card. The stock firmware in the 16 MB SPI NOR is never
+touched: remove the card and the unit boots its original system again.
+The [Hackaday project](https://hackaday.io/project/205793-reverse-engineering-f133d1s-device) has hardware details, firmware analysis and how to enter FEL mode.
+
+This should replace the [Tina Linux](https://github.com/Gamadril/hz-b500-linux) build.
+
+## Features
+
+- **Boot without U-Boot**: Allwinner Boot0 (brandy-2.0 SPL, built from
+  source) → OpenSBI 1.8 → Linux 7.2, with the boot splash shown by OpenSBI
+  and taken over seamlessly by the DRM driver.
+- **Display and touch**: sun4i-drm (DE2 → TCON LCD) with a 1024×600 panel,
+  Goodix GT968 touch, picture adjustment (brightness, contrast, hue,
+  saturation) through the TCON colour matrix.
+- **UI** (`package/hz-ui`, LVGL 9 on `/dev/fb0`):
+  home screen with live vehicle panel, dashboard (gauges, mileage),
+  music and video player from USB (hardware H.264 via Cedrus), Bluetooth
+  music, settings (sound output incl. FM transmitter and car Bluetooth,
+  backlight, picture, phones, Wi-Fi, system information).
+- **Android Auto** (`package/android-auto`): USB and wireless (Wi-Fi access
+  point + Bluetooth bootstrap), H.264 through Cedrus to a display plane,
+  ALSA audio, touch, night mode from the headlights, microphone for the
+  Assistant and calls, optional "sound via car Bluetooth".
+- **Audio**: D1 internal codec (playback and microphone capture) feeding the
+  AB5301B audio/Bluetooth companion (`package/ab5301b`: volume, speaker,
+  sources, pairing, A2DP/AVRCP, FM transmitter).
+- **Vehicle data**: CAN through a serial CAN adapter (`package/hz-can`,
+  `package/vehicle`): speed, rpm, doors, lights, parking sensors, gear,
+  fuel, mileage (BMW E9x signal layout).
+- **Wi-Fi**: SSV6x5x driver (`package/ssv6x5x`), access point for wireless
+  Android Auto or client mode (ADB over Wi-Fi).
+- **Car-proof storage**: read-only root file system, settings on a small
+  `/data` partition, so a power cut never needs a file system recovery.
+
+## Layout
+
+```
+board/hz-b500/       board files: genimage, boot package, splash, sys_config,
+                     kernel config, rootfs overlay, post-image script
+board/hz-b500/patches/
+                     linux (DTS, codec, TCON, DRM splash takeover, ...),
+                     opensbi, gst1-plugins-bad/-good, android-tools, ssv6x5x
+configs/hz_b500_defconfig
+package/             ab5301b, android-auto, hz-b500-boot0, hz-can, hz-pack
+                     (host tool: Boot0 header, TOC1, splash), hz-ui,
+                     ssv6x5x, vehicle
+external.desc, external.mk, Config.in
+```
+
+## Build
+
+Requires an unmodified Buildroot 2026.08.2 next to (or anywhere outside of)
+this tree.
+
+```sh
+wget https://buildroot.org/downloads/buildroot-2026.08.2.tar.xz
+tar xf buildroot-2026.08.2.tar.xz
+git clone <this repository> hz-b500
+cd buildroot-2026.08.2
+make BR2_EXTERNAL=../hz-b500 hz_b500_defconfig
+make
+```
+
+The result is `output/images/sdcard.img`:
+
+| Offset | Content |
+|---|---|
+| 8 KiB (copy at 128 KiB) | Boot0 |
+| 16400 KiB (copy at 25 MiB) | TOC1: OpenSBI, DTB, Linux Image (uncompressed) |
+| 36 MiB, p1 | ext4 root file system (read-only) |
+| p2 | raw boot splash |
+| p3 | ext4 `/data` (settings) |
+
+## Flash and boot
+
+```sh
+sudo dd if=output/images/sdcard.img of=/dev/sdX bs=1M conv=fsync
+```
+
+Insert the card and power the unit. Console on UART0 (PE2 TX / PE3 RX),
+115200 8N1, login `root` without password. The UI starts directly.
+
+For development, Settings › Wi-Fi › "Connect to a local network" makes the
+unit a Wi-Fi client; `adb connect <ip>:5555` then works over the network
+(wireless Android Auto needs the access-point mode, so switch it off again).
+
+Screenshots of the UI over ADB: `tools/screenshot.sh [out.png] [ip:5555]`
+(reads `/dev/fb0`; video and Android Auto run on a separate display plane
+and appear black).
+
+CAN test data without a car: `tools/can-sim.sh` (runs on the board) sends
+the car's frames on `can0`, which loop back to `vehicled`:
+`adb push tools/can-sim.sh /tmp/ && adb shell sh /tmp/can-sim.sh dash 20`
+(modes: `dash`, `speed`, `body`, `frames`; see the script header).
+
+## Notes
+
+- Mainline DRM has no colour controls; the picture settings use the TCON
+  colour enhancement unit through a sysfs attribute added by
+  `patches/linux/0009`.
+- GStreamer's `v4l2codecs` normally needs udev; this image runs on plain
+  devtmpfs, so `patches/gst1-plugins-bad/0001` finds the decoder through
+  `/dev/media*` and sysfs, and `external.mk` enables the plugin.
+- The FM transmitter of the AB5301B cannot be switched off completely by
+  its firmware: "off" mutes it, the carrier stays until the module loses
+  power.
+
+## Licenses
+
+This tree (board files, patches, packages, scripts) is licensed under the
+GNU General Public License version 2, see [LICENSE](LICENSE), unless a file
+or package says otherwise. Each package states its license in its `.mk`
+file (`*_LICENSE`):
+Boot0 GPL-2.0+, android-auto LGPL-3.0+, LVGL MIT, Noto Sans and
+FontAwesome OFL-1.1, the HZ-B500 packages and patches GPL-2.0. Buildroot
+itself is GPL-2.0.

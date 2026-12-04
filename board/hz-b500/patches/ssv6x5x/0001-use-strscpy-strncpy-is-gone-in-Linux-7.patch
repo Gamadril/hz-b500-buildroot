@@ -1,0 +1,48 @@
+From: hz-b500 <hz-b500@localhost>
+Subject: [PATCH] use strscpy, strncpy is gone in Linux 7.x
+
+---
+diff -Naur a/hwif/sdio/sdio.c b/hwif/sdio/sdio.c
+--- a/hwif/sdio/sdio.c	2026-12-02 22:45:36.797401652 +0100
++++ b/hwif/sdio/sdio.c	2026-12-02 22:46:05.516114386 +0100
+@@ -1644,9 +1644,9 @@
+         }
+     }
+     if (*c != 0) {
+-        strncpy(glue->tmp_data.chip_id, c, SSV6XXX_CHIP_ID_LENGTH);
++        strscpy((char *)glue->tmp_data.chip_id, c, sizeof(glue->tmp_data.chip_id));
+         dev_info(glue->dev, "CHIP ID: %s \n", glue->tmp_data.chip_id);
+-        strncpy(glue->tmp_data.short_chip_id, c, SSV6XXX_CHIP_ID_SHORT_LENGTH);
++        strscpy((char *)glue->tmp_data.short_chip_id, c, sizeof(glue->tmp_data.short_chip_id));
+         glue->tmp_data.short_chip_id[SSV6XXX_CHIP_ID_SHORT_LENGTH] = 0;
+     } else {
+         dev_err(glue->dev, "Failed to read chip ID");
+diff -Naur a/hwif/usb/usb.c b/hwif/usb/usb.c
+--- a/hwif/usb/usb.c	2026-12-02 22:45:36.762949117 +0100
++++ b/hwif/usb/usb.c	2026-12-02 22:46:05.515753480 +0100
+@@ -660,9 +660,9 @@
+         }
+     }
+     if (*c != 0) {
+-        strncpy(glue->tmp_data.chip_id, c, SSV6XXX_CHIP_ID_LENGTH);
++        strscpy((char *)glue->tmp_data.chip_id, c, sizeof(glue->tmp_data.chip_id));
+         dev_info(glue->dev, "CHIP ID: %s \n", glue->tmp_data.chip_id);
+-        strncpy(glue->tmp_data.short_chip_id, c, SSV6XXX_CHIP_ID_SHORT_LENGTH);
++        strscpy((char *)glue->tmp_data.short_chip_id, c, sizeof(glue->tmp_data.short_chip_id));
+         glue->tmp_data.short_chip_id[SSV6XXX_CHIP_ID_SHORT_LENGTH] = 0;
+     } else {
+         dev_err(glue->dev, "Failed to read chip ID");
+diff -Naur a/smac/init.c b/smac/init.c
+--- a/smac/init.c	2026-12-02 22:45:36.776118358 +0100
++++ b/smac/init.c	2026-12-02 22:45:36.833537957 +0100
+@@ -820,8 +820,8 @@
+     if (sh->cfg.external_firmware_name[0] != 0x00) {
+         dev_dbg(sh->sc->dev, KERN_INFO "Forced to use firmware \"%s\".",
+                sh->cfg.external_firmware_name);
+-        strncpy(firmware_name, sh->cfg.external_firmware_name,
+-                SSV_FIRMWARE_MAX-1);
++        strscpy((char *)firmware_name, sh->cfg.external_firmware_name,
++                sizeof(firmware_name));
+     } else {
+         SSV_GET_FW_NAME(sh, firmware_name);
+         dev_dbg(sh->sc->dev, KERN_INFO "Using firmware \"%s\".", firmware_name);

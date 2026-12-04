@@ -1,0 +1,22 @@
+From: hz-b500 <hz-b500@localhost>
+Subject: [PATCH] adbd: 64 KiB maximum payload
+
+adbd 4.2.2 announced 4 KiB as maximum payload in CNXN, so current host
+adb split every transfer into 4 KiB packets: pushes over Wi-Fi (TCP
+transport) reached only ~0.5 MB/s. Use 64 KiB, the size of a sync data
+chunk; packets are heap-allocated.
+---
+--- a/core/adbd/adb.h	2026-12-03 22:58:56.555488735 +0100
++++ b/core/adbd/adb.h	2026-12-03 22:58:56.583121113 +0100
+@@ -21,7 +21,10 @@
+ 
+ #include "transport.h"  /* readx(), writex() */
+ 
+-#define MAX_PAYLOAD 4096
++/* HZ-B500: 64 KiB (the sync protocol's chunk size). adbd announces it in
++ * CNXN and current host adb then sends up to 64 KiB per packet instead of
++ * 4 KiB: pushes over Wi-Fi ran at ~0.5 MB/s. */
++#define MAX_PAYLOAD (64 * 1024)
+ 
+ #define A_SYNC 0x434e5953
+ #define A_CNXN 0x4e584e43

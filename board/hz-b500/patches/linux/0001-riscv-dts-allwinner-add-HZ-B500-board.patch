@@ -1,0 +1,302 @@
+From: hz-b500 <hz-b500@localhost>
+Subject: [PATCH] riscv: dts: allwinner: add HZ-B500 (F133-B/D1s) board
+
+UART0 console on PE2/PE3, SD card on SDC0, 64 MiB DDR2.
+---
+diff -Naur a/arch/riscv/boot/dts/allwinner/Makefile b/arch/riscv/boot/dts/allwinner/Makefile
+--- a/arch/riscv/boot/dts/allwinner/Makefile	2026-11-29 19:33:57.066932793 +0100
++++ b/arch/riscv/boot/dts/allwinner/Makefile	2026-11-29 19:33:57.073149074 +0100
+@@ -9,3 +9,4 @@
+ dtb-$(CONFIG_ARCH_SUNXI) += sun20i-d1-mangopi-mq-pro.dtb
+ dtb-$(CONFIG_ARCH_SUNXI) += sun20i-d1-nezha.dtb
+ dtb-$(CONFIG_ARCH_SUNXI) += sun20i-d1s-mangopi-mq.dtb
++dtb-$(CONFIG_ARCH_SUNXI) += sun20i-d1s-hz-b500.dtb
+diff -Naur a/arch/riscv/boot/dts/allwinner/sun20i-d1s-hz-b500.dts b/arch/riscv/boot/dts/allwinner/sun20i-d1s-hz-b500.dts
+--- a/arch/riscv/boot/dts/allwinner/sun20i-d1s-hz-b500.dts	1970-01-01 01:00:00.000000000 +0100
++++ b/arch/riscv/boot/dts/allwinner/sun20i-d1s-hz-b500.dts	2026-12-03 00:11:38.062847193 +0100
+@@ -0,0 +1,285 @@
++// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
++/*
++ * HZ-B500 car head unit (Allwinner F133-B / D1s, 64 MiB DDR2).
++ *
++ * Boot chain: Boot0 -> OpenSBI (fw_jump) -> Linux, no U-Boot. Console on
++ * UART0 (PE2/PE3), Linux on the SD card (SDC0, PF0-PF5, card detect PF6).
++ * Values taken from the Tina port (sys_config.fex and board.dts).
++ */
++
++#include <dt-bindings/clock/sun20i-d1-ccu.h>
++#include <dt-bindings/gpio/gpio.h>
++#include <dt-bindings/reset/sun20i-d1-ccu.h>
++
++/dts-v1/;
++
++#include "sun20i-d1s.dtsi"
++#include "sun20i-common-regulators.dtsi"
++
++/ {
++	model = "HZ-B500";
++	compatible = "hz,b500", "allwinner,sun20i-d1s";
++
++	aliases {
++		mmc0 = &mmc0;
++		serial0 = &uart0;
++		serial3 = &uart3;	/* CAN bridge (ESP32-C3 SLCAN, J6) */
++		serial4 = &uart4;	/* AB5301B audio/Bluetooth companion */
++	};
++
++	chosen {
++		bootargs = "earlycon=sbi console=ttyS0,115200 root=/dev/mmcblk0p1 rootfstype=ext4 rootwait quiet";
++		stdout-path = "serial0:115200n8";
++	};
++
++	memory@40000000 {
++		device_type = "memory";
++		reg = <0x40000000 0x4000000>;
++	};
++
++	/* PWM7 (PD22) at 50 kHz (Tina: lcd_pwm_freq), enable PG15 */
++	backlight: backlight {
++		compatible = "pwm-backlight";
++		pwms = <&pwm 7 20000 0>;
++		enable-gpios = <&pio 6 15 GPIO_ACTIVE_HIGH>; /* PG15 */
++		brightness-levels = <0 255>;
++		num-interpolated-steps = <255>;
++		default-brightness-level = <255>;
++	};
++
++	/* 1024x600 RGB666 panel, timings from the Tina port (58 MHz, 63.7 Hz) */
++	panel {
++		compatible = "panel-dpi";
++		backlight = <&backlight>;
++		power-supply = <&reg_vcc_3v3>;
++		width-mm = <150>;
++		height-mm = <94>;
++		bits-per-color = <6>;	/* RGB666: TCON dithering (Tina lcd_frm = 1) */
++
++		panel-timing {
++			clock-frequency = <58000000>;
++			hactive = <1024>;
++			vactive = <600>;
++			hfront-porch = <216>;
++			hback-porch = <159>;
++			hsync-len = <1>;
++			vfront-porch = <27>;
++			vback-porch = <22>;
++			vsync-len = <1>;
++			hsync-active = <0>;
++			vsync-active = <0>;
++			de-active = <1>;
++		};
++
++		port {
++			panel_in_tcon_lcd0: endpoint {
++				remote-endpoint = <&tcon_lcd0_out_panel>;
++			};
++		};
++	};
++};
++
++&de {
++	status = "okay";
++};
++
++/*
++ * The VE SRAM: SYS_CFG 0x0 bit 0 = 0 gives it to the VE (Tina cedar_ve,
++ * set_sys_cfg_by_self; not in the D1s manual). The H616 section has the
++ * same register layout.
++ */
++&syscon {
++	ve_sram: sram-section {
++		compatible = "allwinner,sun50i-h616-ve-sram";
++	};
++};
++
++&tcon_lcd0 {
++	pinctrl-0 = <&lcd_rgb666_pins>;
++	pinctrl-names = "default";
++	allwinner,rb-swap;
++};
++
++&tcon_lcd0_out {
++	tcon_lcd0_out_panel: endpoint@0 {
++		reg = <0>;
++		remote-endpoint = <&panel_in_tcon_lcd0>;
++	};
++};
++
++&dcxo {
++	clock-frequency = <24000000>;
++};
++
++/*
++ * Nodes missing in sun20i-d1s.dtsi: the internal audio codec, PWM, and for
++ * OpenSBI, which gets this DTB directly (no U-Boot), the C906 CLINT (M-mode
++ * timer and IPI); the system watchdog it uses for reset is enabled below.
++ */
++/ {
++	soc {
++		/* Internal codec: HPOUT L/R -> AB5301B AUX3 (Tina) */
++		codec: codec@2030000 {
++			compatible = "allwinner,sun20i-d1-codec";
++			reg = <0x2030000 0x1000>;
++			clocks = <&ccu CLK_BUS_AUDIO>, <&ccu CLK_AUDIO_DAC>,
++				 <&ccu CLK_AUDIO_ADC>;
++			clock-names = "apb", "dac", "adc";
++			resets = <&ccu RST_BUS_AUDIO>;
++			/* one DRQ (7) for the DAC and the ADC FIFO, as Tina */
++			dmas = <&dma 7>, <&dma 7>;
++			dma-names = "tx", "rx";
++			/* HPOUT L/R reach the AB5301B (line out) swapped */
++			allwinner,swap-channels;
++		};
++
++		pwm: pwm@2000c00 {
++			compatible = "allwinner,sun20i-d1-pwm";
++			reg = <0x2000c00 0x400>;
++			clocks = <&ccu CLK_BUS_PWM>, <&dcxo>;
++			clock-names = "bus", "mod";
++			resets = <&ccu RST_BUS_PWM>;
++			pinctrl-0 = <&pwm7_pd22_pin>;
++			pinctrl-names = "default";
++			#pwm-cells = <3>;
++		};
++
++		/* Video Engine (H.264/H.265 decode), mainline Cedrus */
++		video-codec@1c0e000 {
++			compatible = "allwinner,sun20i-d1-video-engine";
++			reg = <0x1c0e000 0x2000>;
++			interrupts = <SOC_PERIPHERAL_IRQ(66) IRQ_TYPE_LEVEL_HIGH>;
++			clocks = <&ccu CLK_BUS_VE>, <&ccu CLK_VE>, <&ccu CLK_MBUS_VE>;
++			clock-names = "ahb", "mod", "ram";
++			resets = <&ccu RST_BUS_VE>;
++			allwinner,sram = <&ve_sram 1>;
++		};
++
++		clint: timer@14000000 {
++			compatible = "allwinner,sun20i-d1-clint", "thead,c900-clint";
++			reg = <0x14000000 0xc000>;
++			interrupts-extended = <&cpu0_intc 3>, <&cpu0_intc 7>;
++		};
++	};
++};
++
++&wdt {
++	status = "okay";
++};
++
++/* Goodix GT968 touch (1024x600), Tina: TWI1 400 kHz, INT PE10, RST PE11 */
++&i2c1 {
++	clock-frequency = <400000>;
++	pinctrl-0 = <&i2c1_pe0_pins>;
++	pinctrl-names = "default";
++	status = "okay";
++
++	touchscreen@5d {
++		compatible = "goodix,gt967";
++		reg = <0x5d>;
++		interrupt-parent = <&pio>;
++		interrupts = <4 10 IRQ_TYPE_EDGE_FALLING>; /* PE10 */
++		irq-gpios = <&pio 4 10 GPIO_ACTIVE_HIGH>; /* PE10 */
++		reset-gpios = <&pio 4 11 GPIO_ACTIVE_HIGH>; /* PE11 */
++	};
++};
++
++&ehci0 {
++	status = "okay";
++};
++
++/*
++ * SDC1 (PG0-PG5): SSV6x5x SDIO Wi-Fi, no enable/reset GPIO known (Tina
++ * wifi.md). 25 MHz until the radio is validated.
++ */
++&mmc1 {
++	bus-width = <4>;
++	non-removable;
++	vmmc-supply = <&reg_vcc_3v3>;
++	vqmmc-supply = <&reg_vcc_3v3>;
++	pinctrl-0 = <&mmc1_pins>;
++	pinctrl-names = "default";
++	max-frequency = <25000000>;
++	status = "okay";
++};
++
++&mmc0 {
++	bus-width = <4>;
++	cd-gpios = <&pio 5 6 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>; /* PF6 */
++	disable-wp;
++	vmmc-supply = <&reg_vcc_3v3>;
++	vqmmc-supply = <&reg_vcc_3v3>;
++	pinctrl-0 = <&mmc0_pins>;
++	pinctrl-names = "default";
++	/*
++	 * Tina/Melis setting: default speed at 15 MHz. Raise once the card
++	 * path is validated on mainline.
++	 */
++	/delete-property/ cap-sd-highspeed;
++	max-frequency = <15000000>;
++	status = "okay";
++};
++
++&ohci0 {
++	status = "okay";
++};
++
++&pio {
++	/*
++	 * PB..PG interrupt sampling: PE (touch INT) from HOSC. With the
++	 * default 32 kHz source the Tina port lost the touch interrupts.
++	 */
++	input-debounce = <0 0 0 1 0 0>;
++
++	i2c1_pe0_pins: i2c1-pe0-pins {
++		pins = "PE0", "PE1";
++		function = "i2c1";
++		bias-pull-up;
++	};
++
++	pwm7_pd22_pin: pwm7-pd22-pin {
++		pins = "PD22";
++		function = "pwm7";
++	};
++
++	uart4_pe4_pins: uart4-pe4-pins {
++		pins = "PE4", "PE5";
++		function = "uart4";
++	};
++
++	uart0_pe2_pins: uart0-pe2-pins {
++		pins = "PE2", "PE3";
++		function = "uart0";
++		bias-pull-up;
++	};
++};
++
++&uart0 {
++	pinctrl-0 = <&uart0_pe2_pins>;
++	pinctrl-names = "default";
++	status = "okay";
++};
++
++/* AB5301B control link, 115200 8N1 (ab5301b service) */
++/* UART3 on PB6/PB7 (J6): SLCAN CAN bridge at 750000 baud, no flow control */
++&uart3 {
++	pinctrl-0 = <&uart3_pb_pins>;
++	pinctrl-names = "default";
++	status = "okay";
++};
++
++&uart4 {
++	pinctrl-0 = <&uart4_pe4_pins>;
++	pinctrl-names = "default";
++	status = "okay";
++};
++
++/* USB0 fixed host on the USB-A socket (Tina usbc0: usb_port_type = 1) */
++&usb_otg {
++	dr_mode = "host";
++	status = "okay";
++};
++
++&usbphy {
++	status = "okay";
++};

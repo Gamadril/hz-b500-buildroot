@@ -1,0 +1,2 @@
+# seed on the writable data partition (root is read-only)
+SEEDRNG_ARGS="--seed-dir=/data/seedrng"

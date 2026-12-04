@@ -1,0 +1,8 @@
+config BR2_PACKAGE_HOST_HZ_PACK
+	bool "host hz-pack"
+	depends on BR2_PACKAGE_HOST_RUSTC_TARGET_ARCH_SUPPORTS
+	select BR2_PACKAGE_HOST_RUSTC
+	help
+	  HZ-B500 SD image packing helpers: the TOC1 boot package
+	  (hz-pack toc1) and the Boot0 header patch from sys_config.fex
+	  (hz-pack boot0-header).

@@ -1,0 +1,7 @@
+config BR2_PACKAGE_HZ_CAN
+	bool "hz-can"
+	select BR2_PACKAGE_CAN_UTILS
+	help
+	  HZ-B500 CAN bus: can-attach puts the SLCAN bridge on UART3
+	  (ESP32-C3, 750000 baud, listen-only) up as SocketCAN can0;
+	  started by /etc/init.d/S41can. can-utils (candump) for checks.

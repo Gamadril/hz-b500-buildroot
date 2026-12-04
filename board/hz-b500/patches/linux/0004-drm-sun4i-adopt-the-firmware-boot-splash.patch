@@ -1,0 +1,217 @@
+From: hz-b500 <hz-b500@localhost>
+Subject: [PATCH] drm/sun4i: adopt the firmware boot splash
+
+The HZ-B500 OpenSBI scans out a boot splash from a no-map reserved-memory
+region (framebuffer@43c00000). While it exists, do not reset or clear the
+running display: the mixer keeps its registers and DE clock, the TCON is
+neither reset nor disabled/tristated, the mixer init (pipe disable) is
+skipped, and the splash is copied (opaque) into the
+fbdev buffer before its first modeset (the Tina kernel did the same).
+---
+diff -Naur a/drivers/gpu/drm/sun4i/sun4i_drv.c b/drivers/gpu/drm/sun4i/sun4i_drv.c
+--- a/drivers/gpu/drm/sun4i/sun4i_drv.c	2026-09-21 15:09:00.000000000 +0200
++++ b/drivers/gpu/drm/sun4i/sun4i_drv.c	2026-12-03 03:34:15.200577244 +0100
+@@ -9,6 +9,9 @@
+ #include <linux/aperture.h>
+ #include <linux/component.h>
+ #include <linux/dma-mapping.h>
++#include <linux/fb.h>
++#include <linux/io.h>
++#include <linux/of_address.h>
+ #include <linux/kfifo.h>
+ #include <linux/module.h>
+ #include <linux/of_graph.h>
+@@ -18,6 +21,7 @@
+ #include <drm/clients/drm_client_setup.h>
+ #include <drm/drm_atomic_helper.h>
+ #include <drm/drm_drv.h>
++#include <drm/drm_fb_helper.h>
+ #include <drm/drm_fbdev_dma.h>
+ #include <drm/drm_gem_dma_helper.h>
+ #include <drm/drm_module.h>
+@@ -44,6 +48,60 @@
+ 
+ DEFINE_DRM_GEM_DMA_FOPS(sun4i_drv_fops);
+ 
++#if IS_ENABLED(CONFIG_DRM_FBDEV_EMULATION)
++/*
++ * Fill the new fbdev buffer with the firmware boot splash, so the first
++ * modeset scans out the same picture.
++ */
++static int sun4i_drv_fbdev_probe(struct drm_fb_helper *fb_helper,
++				 struct drm_fb_helper_surface_size *sizes)
++{
++	struct fb_info *info;
++	struct device_node *np;
++	struct resource res;
++	size_t size;
++	void *src;
++	int ret;
++
++	/*
++	 * ARGB8888 (32 bpp, depth 32; the client's colour mode 32 means
++	 * XRGB8888): the UI plane stays above the video plane and transparent
++	 * pixels show the video (Android Auto controls on top).
++	 */
++	if (sizes->surface_bpp == 32)
++		sizes->surface_depth = 32;
++	ret = drm_fbdev_dma_driver_fbdev_probe(fb_helper, sizes);
++	info = fb_helper->info;
++	if (ret || !info || !info->screen_buffer)
++		return ret;
++
++	np = of_find_node_by_path("/reserved-memory/framebuffer@43c00000");
++	if (!np || of_address_to_resource(np, 0, &res))
++		goto out;
++	size = (size_t)info->fix.line_length * info->var.yres;
++	if (info->var.xres != 1024 || info->var.yres != 600 ||
++	    info->var.bits_per_pixel != 32 || info->fix.line_length != 4096 ||
++	    size > resource_size(&res))
++		goto out;
++	src = memremap(res.start, size, MEMREMAP_WB);
++	if (src) {
++		/* the fbdev is ARGB8888: the splash is opaque */
++		u32 *d = (u32 *)info->screen_buffer;
++		const u32 *p = src;
++
++		for (size_t i = 0; i < size / 4; i++)
++			d[i] = p[i] | 0xff000000;
++		memunmap(src);
++	}
++out:
++	of_node_put(np);
++	return 0;
++}
++#define SUN4I_FBDEV_OPS .fbdev_probe = sun4i_drv_fbdev_probe
++#else
++#define SUN4I_FBDEV_OPS DRM_FBDEV_DMA_DRIVER_OPS
++#endif
++
+ static const struct drm_driver sun4i_drv_driver = {
+ 	.driver_features	= DRIVER_GEM | DRIVER_MODESET | DRIVER_ATOMIC,
+ 
+@@ -56,7 +114,7 @@
+ 
+ 	/* GEM Operations */
+ 	DRM_GEM_DMA_DRIVER_OPS_WITH_DUMB_CREATE(drm_sun4i_gem_dumb_create),
+-	DRM_FBDEV_DMA_DRIVER_OPS,
++	SUN4I_FBDEV_OPS,
+ };
+ 
+ static int sun4i_drv_bind(struct device *dev)
+diff -Naur a/drivers/gpu/drm/sun4i/sun4i_drv.h b/drivers/gpu/drm/sun4i/sun4i_drv.h
+--- a/drivers/gpu/drm/sun4i/sun4i_drv.h	2026-09-21 15:09:00.000000000 +0200
++++ b/drivers/gpu/drm/sun4i/sun4i_drv.h	2026-12-03 03:22:33.780413791 +0100
+@@ -11,6 +11,7 @@
+ 
+ #include <linux/clk.h>
+ #include <linux/list.h>
++#include <linux/of.h>
+ #include <linux/regmap.h>
+ 
+ struct sun4i_drv {
+@@ -19,4 +20,18 @@
+ 	struct list_head	tcon_list;
+ };
+ 
++/*
++ * The firmware (HZ-B500 OpenSBI) still scans out a boot splash from this
++ * no-map reserved-memory region: adopt the running display instead of
++ * resetting it.
++ */
++static inline bool sun4i_drv_boot_splash(void)
++{
++	struct device_node *np;
++
++	np = of_find_node_by_path("/reserved-memory/framebuffer@43c00000");
++	of_node_put(np);
++	return np;
++}
++
+ #endif /* _SUN4I_DRV_H_ */
+diff -Naur a/drivers/gpu/drm/sun4i/sun4i_tcon.c b/drivers/gpu/drm/sun4i/sun4i_tcon.c
+--- a/drivers/gpu/drm/sun4i/sun4i_tcon.c	2026-09-21 15:09:00.000000000 +0200
++++ b/drivers/gpu/drm/sun4i/sun4i_tcon.c	2026-12-03 03:22:33.780540346 +0100
+@@ -856,13 +856,16 @@
+ 	}
+ 
+ 	/* Make sure the TCON is disabled and all IRQs are off */
+-	regmap_write(tcon->regs, SUN4I_TCON_GCTL_REG, 0);
++	if (!sun4i_drv_boot_splash())
++		regmap_write(tcon->regs, SUN4I_TCON_GCTL_REG, 0);
+ 	regmap_write(tcon->regs, SUN4I_TCON_GINT0_REG, 0);
+ 	regmap_write(tcon->regs, SUN4I_TCON_GINT1_REG, 0);
+ 
+ 	/* Disable IO lines and set them to tristate */
+-	regmap_write(tcon->regs, SUN4I_TCON0_IO_TRI_REG, ~0);
+-	regmap_write(tcon->regs, SUN4I_TCON1_IO_TRI_REG, ~0);
++	if (!sun4i_drv_boot_splash()) {
++		regmap_write(tcon->regs, SUN4I_TCON0_IO_TRI_REG, ~0);
++		regmap_write(tcon->regs, SUN4I_TCON1_IO_TRI_REG, ~0);
++	}
+ 
+ 	return 0;
+ }
+@@ -1156,8 +1159,11 @@
+ 		}
+ 	}
+ 
+-	/* Make sure our TCON is reset */
+-	ret = reset_control_reset(tcon->lcd_rst);
++	/* Make sure our TCON is reset (a running boot splash is adopted) */
++	if (sun4i_drv_boot_splash())
++		ret = reset_control_deassert(tcon->lcd_rst);
++	else
++		ret = reset_control_reset(tcon->lcd_rst);
+ 	if (ret) {
+ 		dev_err(dev, "Couldn't deassert our reset line\n");
+ 		return ret;
+@@ -1177,7 +1183,10 @@
+ 			return PTR_ERR(tcon->lvds_rst);
+ 		} else if (tcon->lvds_rst) {
+ 			has_lvds_rst = true;
+-			reset_control_reset(tcon->lvds_rst);
++			if (sun4i_drv_boot_splash())
++				reset_control_deassert(tcon->lvds_rst);
++			else
++				reset_control_reset(tcon->lvds_rst);
+ 		} else {
+ 			has_lvds_rst = false;
+ 		}
+diff -Naur a/drivers/gpu/drm/sun4i/sun8i_mixer.c b/drivers/gpu/drm/sun4i/sun8i_mixer.c
+--- a/drivers/gpu/drm/sun4i/sun8i_mixer.c	2026-09-21 15:09:00.000000000 +0200
++++ b/drivers/gpu/drm/sun4i/sun8i_mixer.c	2026-12-03 03:22:33.780650399 +0100
+@@ -633,7 +633,7 @@
+ 	 * reason for the mixer to be functional. Make sure it's the
+ 	 * case.
+ 	 */
+-	if (mixer->cfg->mod_rate)
++	if (mixer->cfg->mod_rate && !sun4i_drv_boot_splash())
+ 		clk_set_rate(mixer->mod_clk, mixer->cfg->mod_rate);
+ 
+ 	clk_prepare_enable(mixer->mod_clk);
+@@ -656,7 +656,8 @@
+ 		regmap_write(mixer->engine.regs, SUN50I_MIXER_CDC0_EN, 0);
+ 		regmap_write(mixer->engine.regs, SUN50I_MIXER_CDC1_EN, 0);
+ 	} else if (mixer->cfg->de_type == SUN8I_MIXER_DE2) {
+-		for (i = 0; i < DE2_MIXER_UNIT_SIZE; i += 4)
++		/* Keep the boot splash layer until the first commit */
++		for (i = 0; i < DE2_MIXER_UNIT_SIZE && !sun4i_drv_boot_splash(); i += 4)
+ 			regmap_write(mixer->engine.regs, i, 0);
+ 
+ 		regmap_write(mixer->engine.regs, SUN8I_MIXER_FCE_EN, 0);
+@@ -668,7 +669,13 @@
+ 		regmap_write(mixer->engine.regs, SUN8I_MIXER_DCSC_EN, 0);
+ 	}
+ 
+-	sun8i_mixer_init(mixer);
++	/*
++	 * Mixer writes take effect at once: this would disable the blender
++	 * pipe showing the boot splash. The firmware set the same defaults;
++	 * the first commit configures pipes and routing.
++	 */
++	if (!sun4i_drv_boot_splash())
++		sun8i_mixer_init(mixer);
+ 
+ 	return 0;
+ 

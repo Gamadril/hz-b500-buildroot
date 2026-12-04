@@ -1,0 +1,14 @@
+#!/bin/sh
+# HZ-B500 UI on /dev/fb0 (takes over from the boot splash).
+# Output goes to /tmp/hz-ui.log (RAM). GStreamer (media apps, Android Auto)
+# keeps its plugin registry on /data: the root file system is read-only.
+export GST_REGISTRY=/data/gstreamer-1.0.registry
+# only the first video and audio track of an MP4 (qtdemux patch: memory)
+export HZ_QTDEMUX_FIRST_TRACKS=1
+case "$1" in
+	start) start-stop-daemon -S -b -m -p /var/run/hz-ui.pid -x /bin/sh -- \
+		-c 'exec /usr/bin/hz-ui >/tmp/hz-ui.log 2>&1' ;;
+	stop) start-stop-daemon -K -q -p /var/run/hz-ui.pid ;;
+	restart) "$0" stop; sleep 1; "$0" start ;;
+	*) echo "Usage: $0 {start|stop|restart}" >&2; exit 1 ;;
+esac

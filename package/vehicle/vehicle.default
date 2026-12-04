@@ -1,0 +1,3 @@
+# vehicled settings (BMW E9x signal layout, see README.md)
+FUEL_LITRES=63		# tank capacity for fuel_percent
+SPEED_CLOCK_HZ=4000	# 0x1A6 speed clock, 2000 or 4000 depending on the car

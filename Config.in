@@ -1,0 +1,13 @@
+menu "HZ-B500 packages"
+	source "$BR2_EXTERNAL_HZ_B500_PATH/package/ab5301b/Config.in"
+	source "$BR2_EXTERNAL_HZ_B500_PATH/package/android-auto/Config.in"
+	source "$BR2_EXTERNAL_HZ_B500_PATH/package/hz-b500-boot0/Config.in"
+	source "$BR2_EXTERNAL_HZ_B500_PATH/package/hz-can/Config.in"
+	source "$BR2_EXTERNAL_HZ_B500_PATH/package/hz-ui/Config.in"
+	source "$BR2_EXTERNAL_HZ_B500_PATH/package/ssv6x5x/Config.in"
+	source "$BR2_EXTERNAL_HZ_B500_PATH/package/vehicle/Config.in"
+endmenu
+
+menu "HZ-B500 host packages"
+	source "$BR2_EXTERNAL_HZ_B500_PATH/package/hz-pack/Config.in.host"
+endmenu

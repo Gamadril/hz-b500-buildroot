@@ -1,0 +1,189 @@
+From: hz-b500 <hz-b500@localhost>
+Subject: [PATCH] pwm: add Allwinner D1 PWM driver
+
+Minimal driver for the D1/D1s/F133 PWM controller (8 channels, HOSC with
+a 2^M divider per channel pair), registers from the D1s user manual.
+get_state reads the hardware, so a firmware-enabled backlight (HZ-B500:
+PWM7, set up by the OpenSBI splash) is taken over unchanged.
+---
+diff -Naur a/drivers/pwm/Kconfig b/drivers/pwm/Kconfig
+--- a/drivers/pwm/Kconfig	2026-12-02 11:12:52.312337323 +0100
++++ b/drivers/pwm/Kconfig	2026-12-02 11:13:00.355851775 +0100
+@@ -748,6 +748,16 @@
+ 	  To compile this driver as a module, choose M here: the module
+ 	  will be called pwm-sun4i.
+ 
++config PWM_SUN20I
++	tristate "Allwinner D1 PWM support"
++	depends on ARCH_SUNXI || COMPILE_TEST
++	depends on HAS_IOMEM && COMMON_CLK
++	help
++	  PWM controller of the Allwinner D1/D1s/F133.
++
++	  To compile this driver as a module, choose M here: the module
++	  will be called pwm-sun20i.
++
+ config PWM_SUNPLUS
+ 	tristate "Sunplus PWM support"
+ 	depends on ARCH_SUNPLUS || COMPILE_TEST
+diff -Naur a/drivers/pwm/Makefile b/drivers/pwm/Makefile
+--- a/drivers/pwm/Makefile	2026-12-02 11:12:52.313369427 +0100
++++ b/drivers/pwm/Makefile	2026-12-02 11:13:00.356246438 +0100
+@@ -68,6 +68,7 @@
+ obj-$(CONFIG_PWM_STM32_LP)	+= pwm-stm32-lp.o
+ obj-$(CONFIG_PWM_STMPE)		+= pwm-stmpe.o
+ obj-$(CONFIG_PWM_SUN4I)		+= pwm-sun4i.o
++obj-$(CONFIG_PWM_SUN20I)	+= pwm-sun20i.o
+ obj-$(CONFIG_PWM_SUNPLUS)	+= pwm-sunplus.o
+ obj-$(CONFIG_PWM_TEGRA)		+= pwm-tegra.o
+ obj-$(CONFIG_PWM_TH1520)	+= pwm_th1520.o
+diff -Naur a/drivers/pwm/pwm-sun20i.c b/drivers/pwm/pwm-sun20i.c
+--- a/drivers/pwm/pwm-sun20i.c	1970-01-01 01:00:00.000000000 +0100
++++ b/drivers/pwm/pwm-sun20i.c	2026-12-02 11:12:48.728439990 +0100
+@@ -0,0 +1,146 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * Allwinner D1/D1s/F133 PWM controller: 8 channels, clocked from HOSC
++ * (24 MHz) through a 2^M divider shared by each channel pair (PCCR01..67).
++ * Registers from the D1s user manual (9.10 PWM); the HZ-B500 backlight is
++ * PWM7 on PD22, set up by the firmware (OpenSBI splash) and adopted here.
++ */
++#include <linux/bitfield.h>
++#include <linux/clk.h>
++#include <linux/io.h>
++#include <linux/math64.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/platform_device.h>
++#include <linux/pwm.h>
++#include <linux/reset.h>
++
++#define PCCR(ch)	(0x20 + ((ch) / 2) * 4)
++#define  PCCR_SRC	GENMASK(8, 7)	/* 0 = HOSC */
++#define  PCCR_DIV_M	GENMASK(3, 0)	/* 2^M, M <= 8 */
++#define PCGR		0x40		/* bit ch: clock gate */
++#define PER		0x80		/* bit ch: enable */
++#define PCR(ch)		(0x100 + (ch) * 0x20)
++#define  PCR_ACT_STA	BIT(8)		/* active level high */
++#define  PCR_PRESCAL_K	GENMASK(7, 0)	/* K + 1 */
++#define PPR(ch)		(0x104 + (ch) * 0x20)
++#define  PPR_ENTIRE	GENMASK(31, 16)	/* cycles - 1 */
++#define  PPR_ACT	GENMASK(15, 0)	/* active cycles */
++
++struct sun20i_pwm {
++	void __iomem *base;
++	unsigned long rate;
++};
++
++static void sun20i_pwm_mask(struct sun20i_pwm *p, unsigned int reg, u32 mask, u32 val)
++{
++	writel((readl(p->base + reg) & ~mask) | val, p->base + reg);
++}
++
++static int sun20i_pwm_get_state(struct pwm_chip *chip, struct pwm_device *pwm,
++				struct pwm_state *state)
++{
++	struct sun20i_pwm *p = pwmchip_get_drvdata(chip);
++	unsigned int ch = pwm->hwpwm;
++	u32 pcr = readl(p->base + PCR(ch)), ppr = readl(p->base + PPR(ch));
++	u64 div = (u64)(FIELD_GET(PCR_PRESCAL_K, pcr) + 1) <<
++		  FIELD_GET(PCCR_DIV_M, readl(p->base + PCCR(ch)));
++
++	state->enabled = readl(p->base + PER) & readl(p->base + PCGR) & BIT(ch);
++	state->polarity = pcr & PCR_ACT_STA ? PWM_POLARITY_NORMAL : PWM_POLARITY_INVERSED;
++	state->period = DIV_ROUND_UP_ULL((FIELD_GET(PPR_ENTIRE, ppr) + 1) * div * NSEC_PER_SEC,
++					 p->rate);
++	state->duty_cycle = DIV_ROUND_UP_ULL(FIELD_GET(PPR_ACT, ppr) * div * NSEC_PER_SEC,
++					     p->rate);
++	return 0;
++}
++
++static int sun20i_pwm_apply(struct pwm_chip *chip, struct pwm_device *pwm,
++			    const struct pwm_state *state)
++{
++	struct sun20i_pwm *p = pwmchip_get_drvdata(chip);
++	unsigned int ch = pwm->hwpwm, m;
++	u64 cycles, active;
++
++	if (!state->enabled) {
++		sun20i_pwm_mask(p, PER, BIT(ch), 0);
++		sun20i_pwm_mask(p, PCGR, BIT(ch), 0);
++		return 0;
++	}
++
++	cycles = mul_u64_u64_div_u64(state->period, p->rate, NSEC_PER_SEC);
++	active = mul_u64_u64_div_u64(state->duty_cycle, p->rate, NSEC_PER_SEC);
++	/* smallest divider that fits the 16-bit counter (prescaler K unused) */
++	for (m = 0; m <= 8 && (cycles >> m) > 65536; m++)
++		;
++	if (m > 8 || !(cycles >> m))
++		return -EINVAL;
++	cycles >>= m;
++	active = min(active >> m, cycles);
++
++	/* ponytail: the divider is shared with the pair's other channel */
++	sun20i_pwm_mask(p, PCCR(ch), PCCR_SRC | PCCR_DIV_M, FIELD_PREP(PCCR_DIV_M, m));
++	writel(state->polarity == PWM_POLARITY_NORMAL ? PCR_ACT_STA : 0,
++	       p->base + PCR(ch));
++	writel(FIELD_PREP(PPR_ENTIRE, cycles - 1) | FIELD_PREP(PPR_ACT, active),
++	       p->base + PPR(ch));
++	sun20i_pwm_mask(p, PCGR, BIT(ch), BIT(ch));
++	sun20i_pwm_mask(p, PER, BIT(ch), BIT(ch));
++	return 0;
++}
++
++static const struct pwm_ops sun20i_pwm_ops = {
++	.apply = sun20i_pwm_apply,
++	.get_state = sun20i_pwm_get_state,
++};
++
++static int sun20i_pwm_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct pwm_chip *chip;
++	struct sun20i_pwm *p;
++	struct clk *clk;
++	int ret;
++
++	chip = devm_pwmchip_alloc(dev, 8, sizeof(*p));
++	if (IS_ERR(chip))
++		return PTR_ERR(chip);
++	p = pwmchip_get_drvdata(chip);
++
++	p->base = devm_platform_ioremap_resource(pdev, 0);
++	if (IS_ERR(p->base))
++		return PTR_ERR(p->base);
++	clk = devm_clk_get_enabled(dev, "bus");
++	if (IS_ERR(clk))
++		return dev_err_probe(dev, PTR_ERR(clk), "bus clock\n");
++	clk = devm_clk_get_enabled(dev, "mod");
++	if (IS_ERR(clk))
++		return dev_err_probe(dev, PTR_ERR(clk), "hosc clock\n");
++	p->rate = clk_get_rate(clk);
++	if (!p->rate)
++		return -EINVAL;
++	ret = PTR_ERR_OR_ZERO(devm_reset_control_get_exclusive_deasserted(dev, NULL));
++	if (ret)
++		return dev_err_probe(dev, ret, "reset\n");
++
++	chip->ops = &sun20i_pwm_ops;
++	return devm_pwmchip_add(dev, chip);
++}
++
++static const struct of_device_id sun20i_pwm_of_match[] = {
++	{ .compatible = "allwinner,sun20i-d1-pwm" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, sun20i_pwm_of_match);
++
++static struct platform_driver sun20i_pwm_driver = {
++	.driver = {
++		.name = "sun20i-pwm",
++		.of_match_table = sun20i_pwm_of_match,
++	},
++	.probe = sun20i_pwm_probe,
++};
++module_platform_driver(sun20i_pwm_driver);
++
++MODULE_DESCRIPTION("Allwinner D1 PWM controller");
++MODULE_LICENSE("GPL");

@@ -1,0 +1,35 @@
+From: hz-b500 <hz-b500@localhost>
+Subject: [PATCH] mmc: sunxi: slow card init, SD high speed only from the DT
+
+Let card init step down to 100 kHz, and take SD high speed only from the
+DT (cap-sd-highspeed). The HZ-B500 card switched to high speed does not
+answer identification at 400 kHz until it is power-cycled; on a warm
+reset the D1 BROM then cannot boot from it and falls back to SPI NOR.
+---
+diff -Naur a/drivers/mmc/host/sunxi-mmc.c b/drivers/mmc/host/sunxi-mmc.c
+--- a/drivers/mmc/host/sunxi-mmc.c	2026-12-02 17:57:54.554815871 +0100
++++ b/drivers/mmc/host/sunxi-mmc.c	2026-12-02 17:56:36.101565856 +0100
+@@ -1419,11 +1419,19 @@
+ 	mmc->max_segs		= PAGE_SIZE / sizeof(struct sunxi_idma_des);
+ 	mmc->max_seg_size	= (1 << host->cfg->idma_des_size_bits);
+ 	mmc->max_req_size	= mmc->max_seg_size * mmc->max_segs;
+-	/* 400kHz ~ 52MHz */
+-	mmc->f_min		=   400000;
++	/*
++	 * 100kHz ~ 52MHz. The core starts card init at 400 kHz and steps down
++	 * to f_min; some SD cards (HZ-B500 Samsung 4 GB) only answer CMD2 at
++	 * 300 kHz.
++	 */
++	mmc->f_min		=   100000;
+ 	mmc->f_max		= 52000000;
+-	mmc->caps	       |= MMC_CAP_MMC_HIGHSPEED | MMC_CAP_SD_HIGHSPEED |
+-				  MMC_CAP_SDIO_IRQ;
++	/*
++	 * SD high speed comes from the DT (cap-sd-highspeed, set in the D1
++	 * dtsi): a card switched to high speed stays there across a warm
++	 * reset, and the HZ-B500 card then no longer answers the D1 BROM.
++	 */
++	mmc->caps	       |= MMC_CAP_MMC_HIGHSPEED | MMC_CAP_SDIO_IRQ;
+ 
+ 	/*
+ 	 * Some H5 devices do not have signal traces precise enough to

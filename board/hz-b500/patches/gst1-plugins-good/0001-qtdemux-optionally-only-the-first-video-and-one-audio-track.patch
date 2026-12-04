@@ -1,0 +1,88 @@
+From: hz-b500 <hz-b500@localhost>
+Subject: [PATCH] qtdemux: optionally only the first video and one audio track
+
+qtdemux keeps the sample tables of every track in memory, 32 bytes per
+sample. A 2 h film with H.264 and two AAC tracks (663k samples) needs ~21 MB
+once a seek has parsed them to the end: on the 64 MB HZ-B500 that ended the
+player through the OOM killer. With HZ_QTDEMUX_FIRST_TRACKS set in the
+environment, further video tracks and all audio tracks but
+HZ_QTDEMUX_AUDIO_TRACK (0-based, default 0) are skipped like unusable ones;
+the languages of all audio tracks are posted as element message
+"hz-audio-tracks" (count, languages=deu,eng) for a track selection.
+---
+diff -Naur a/gst/isomp4/qtdemux.c b/gst/isomp4/qtdemux.c
+--- a/gst/isomp4/qtdemux.c	2026-12-03 23:12:24.653993946 +0100
++++ b/gst/isomp4/qtdemux.c	2026-12-03 23:12:24.668993544 +0100
+@@ -11986,6 +11986,37 @@
+   GST_LOG_OBJECT (qtdemux, "track subtype: %" GST_FOURCC_FORMAT,
+       GST_FOURCC_ARGS (stream->subtype));
+ 
++  /* HZ-B500 (64 MB RAM): with HZ_QTDEMUX_FIRST_TRACKS set, only the first
++   * video track and one audio track (HZ_QTDEMUX_AUDIO_TRACK, 0-based,
++   * default 0). The sample tables of every track are kept in memory (32
++   * bytes per sample): a 2 h film with two AAC tracks needed ~21 MB, and a
++   * seek towards the end ran out of memory. The languages of all audio
++   * tracks go out as element message "hz-audio-tracks" after the moov. */
++  if (g_getenv ("HZ_QTDEMUX_FIRST_TRACKS")) {
++    gboolean skip = FALSE;
++    guint i;
++
++    if (stream->subtype == FOURCC_soun) {
++      const gchar *want = g_getenv ("HZ_QTDEMUX_AUDIO_TRACK");
++
++      if (qtdemux->hz_audio_n)
++        g_strlcat (qtdemux->hz_audio_langs, ",", sizeof (qtdemux->hz_audio_langs));
++      g_strlcat (qtdemux->hz_audio_langs, stream->lang_id[0] ? stream->lang_id : "und",
++          sizeof (qtdemux->hz_audio_langs));
++      skip = qtdemux->hz_audio_n++ != (want ? g_ascii_strtoull (want, NULL, 10) : 0);
++    } else if (stream->subtype == FOURCC_vide) {
++      for (i = 0; i < QTDEMUX_N_STREAMS (qtdemux); i++)
++        if (QTDEMUX_NTH_STREAM (qtdemux, i)->subtype == FOURCC_vide)
++          skip = TRUE;
++    }
++    if (skip) {
++      GST_INFO_OBJECT (qtdemux, "skipping %" GST_FOURCC_FORMAT " track %u",
++          GST_FOURCC_ARGS (stream->subtype), stream->track_id);
++      gst_qtdemux_stream_unref (stream);
++      return TRUE;
++    }
++  }
++
+   if (!(minf = qtdemux_tree_get_child_by_type (mdia, FOURCC_minf)))
+     goto corrupt_file;
+ 
+@@ -15025,12 +15056,20 @@
+   }
+ 
+   /* parse all traks */
++  qtdemux->hz_audio_n = 0;
++  qtdemux->hz_audio_langs[0] = 0;
+   trak = qtdemux_tree_get_child_by_type (qtdemux->moov_node, FOURCC_trak);
+   while (trak) {
+     qtdemux_parse_trak (qtdemux, trak, matrix);
+     /* iterate all siblings */
+     trak = qtdemux_tree_get_sibling_by_type (trak, FOURCC_trak);
+   }
++  if (g_getenv ("HZ_QTDEMUX_FIRST_TRACKS"))
++    gst_element_post_message (GST_ELEMENT_CAST (qtdemux),
++        gst_message_new_element (GST_OBJECT_CAST (qtdemux),
++            gst_structure_new ("hz-audio-tracks", "count", G_TYPE_UINT,
++                qtdemux->hz_audio_n, "languages", G_TYPE_STRING,
++                qtdemux->hz_audio_langs, NULL)));
+ 
+   qtdemux->tag_list = gst_tag_list_make_writable (qtdemux->tag_list);
+ 
+diff -Naur a/gst/isomp4/qtdemux.h b/gst/isomp4/qtdemux.h
+--- a/gst/isomp4/qtdemux.h	2026-12-03 23:12:24.654563022 +0100
++++ b/gst/isomp4/qtdemux.h	2026-12-03 23:12:24.668180625 +0100
+@@ -285,6 +285,10 @@
+ 
+   /* Whether upstream is seekable in BYTES */
+   gboolean upstream_seekable;
++
++  /* HZ-B500: audio tracks seen in the moov and their languages (qtdemux.c) */
++  guint hz_audio_n;
++  gchar hz_audio_langs[64];
+   /* UPSTREAM BYTE: Size of upstream content.
+    * Note : This is only computed once ! If upstream grows in the meantime
+    * it will not be updated */

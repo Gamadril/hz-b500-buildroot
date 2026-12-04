@@ -1,0 +1,18 @@
+#!/bin/sh
+# Compressed swap in RAM (zram, LZ4): 64 MB are tight. The MP4 demuxer keeps
+# per-sample index tables of every track of a 2 h film (~20+ MB, compress
+# well); without swap a seek in such a film ended hz-ui by the OOM killer.
+SIZE=24M
+case "$1" in
+start)
+	[ -e /sys/block/zram0 ] || exit 0
+	echo lz4 > /sys/block/zram0/comp_algorithm 2>/dev/null
+	echo $SIZE > /sys/block/zram0/disksize &&
+		mkswap /dev/zram0 >/dev/null && swapon /dev/zram0
+	echo 100 > /proc/sys/vm/swappiness
+	;;
+stop)
+	swapoff /dev/zram0 2>/dev/null
+	;;
+*) echo "Usage: $0 {start|stop}" >&2; exit 1 ;;
+esac

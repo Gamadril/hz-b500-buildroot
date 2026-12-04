@@ -1,0 +1,28 @@
+#!/bin/sh
+# AB5301B audio/Bluetooth companion on UART4 (settings: /data/ab5301b,
+# seeded from /etc/default/ab5301b by S00data).
+# Commands for the running service: ab5301b status|speaker on|mute off|...
+if [ -r /data/ab5301b ]; then . /data/ab5301b; else . /etc/default/ab5301b; fi
+PID=/var/run/ab5301b.pid
+
+case "$1" in
+start)
+	start-stop-daemon -S -b -m -p $PID -x /usr/bin/ab5301b -- \
+		--device "${DEVICE:-/dev/ttyS4}" --volume "${VOLUME:-18}" \
+		--speaker "${SPEAKER:-1}" --mute "${MUTE:-0}" --source "${SOURCE:-sd}" --bluetooth "${BLUETOOTH:-0}" --bt-power "${BT_POWER:-0}" \
+		--fm "${FM:-0}" --fm-freq "${FM_FREQ:-8750}" \
+		${BT_NAME:+--bt-name "$BT_NAME"} \
+		--aa-template "${AA_TEMPLATE:-0000070700000a011200}" \
+		--b8-template "${B8_TEMPLATE:-03838000040001}" serve
+	;;
+stop)
+	/usr/bin/ab5301b mute on >/dev/null 2>&1
+	start-stop-daemon -K -q -p $PID
+	;;
+restart)
+	"$0" stop; sleep 1; "$0" start
+	;;
+*)
+	echo "Usage: $0 {start|stop|restart}" >&2; exit 1
+	;;
+esac

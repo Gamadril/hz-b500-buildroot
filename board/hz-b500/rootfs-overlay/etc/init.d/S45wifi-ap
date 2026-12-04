@@ -1,0 +1,97 @@
+#!/bin/sh
+# Wi-Fi: access point (hostapd; DHCP by dnsmasq) for wireless Android Auto,
+# or with "client" in /data/wifi-mode (hz-ui Settings > Wi-Fi) a station on
+# a local network: wpa_supplicant (/data/wpa_supplicant.conf) and udhcpc.
+# dnsmasq only runs as the access point. AP mode also writes the
+# receiver's /data/android-auto-wireless.conf from the same values (written
+# only on a change: /data is the only writable storage, root is read-only).
+[ -r /etc/default/wifi-ap ] && . /etc/default/wifi-ap
+MODE=$(cat /data/wifi-mode 2>/dev/null)
+WPACONF=/data/wpa_supplicant.conf
+PSKFILE=/data/wifi-ap.psk
+AACONF=/data/android-auto-wireless.conf
+
+start() {
+	modprobe ssv6x5x || return 1
+	for i in 1 2 3 4 5 6 7 8 9 10; do
+		[ -d /sys/class/net/wlan0 ] && break
+		sleep 1
+	done
+	[ -d /sys/class/net/wlan0 ] || { echo "wifi-ap: no wlan0" >&2; return 1; }
+	# cfg80211 (built in) misses regulatory.db before the rootfs is up:
+	# reload it and apply the country (AP: else no usable 5 GHz channel)
+	iw reg reload
+	iw reg set $COUNTRY
+	for i in 1 2 3 4 5 6 7 8 9 10; do
+		iw reg get | grep -q "country $COUNTRY" && break
+		sleep 0.5
+	done
+	if [ "$MODE" = client ]; then
+		/etc/init.d/S80dnsmasq stop >/dev/null 2>&1
+		[ -s $WPACONF ] || (umask 077; echo "ctrl_interface=/var/run/wpa_supplicant" > $WPACONF)
+		ip link set wlan0 up
+		wpa_supplicant -B -i wlan0 -c $WPACONF -P /var/run/wpa_supplicant.pid
+		udhcpc -b -S -i wlan0 -p /var/run/udhcpc.pid -x hostname:hz-b500 >/dev/null 2>&1
+		return 0
+	fi
+	if [ ! -s $PSKFILE ]; then
+		(umask 077; tr -dc A-Za-z0-9 < /dev/urandom | head -c 16 > $PSKFILE)
+	fi
+	psk=$(cat $PSKFILE)
+	mac=$(cat /sys/class/net/wlan0/address)
+	(umask 077
+	cat > /var/run/hostapd.conf <<-EOT
+	interface=wlan0
+	driver=nl80211
+	ctrl_interface=/var/run/hostapd
+	ssid=$SSID
+	country_code=$COUNTRY
+	ieee80211d=1
+	hw_mode=a
+	channel=$CHANNEL
+	ieee80211n=1
+	wmm_enabled=1
+	auth_algs=1
+	wpa=2
+	wpa_key_mgmt=WPA-PSK
+	rsn_pairwise=CCMP
+	wpa_passphrase=$psk
+	EOT
+	cat > /var/run/android-auto-wireless.conf <<-EOT
+	bt_socket=/var/run/ab5301b.sock.bt
+	hostapd_control=/var/run/hostapd/wlan0
+	interface=wlan0
+	ip=$ADDRESS
+	port=6730
+	ssid=$SSID
+	psk=$psk
+	mac=$mac
+	channel=$CHANNEL
+	EOT
+	cmp -s /var/run/android-auto-wireless.conf $AACONF ||
+		cp /var/run/android-auto-wireless.conf $AACONF
+	)
+	ip addr add $ADDRESS/24 dev wlan0 2>/dev/null
+	ip link set wlan0 up
+	hostapd -B -P /var/run/hostapd.pid -f /var/log/hostapd.log /var/run/hostapd.conf
+	/etc/init.d/S80dnsmasq start >/dev/null 2>&1	# DHCP (/etc/dnsmasq.conf)
+}
+
+stop() {
+	for p in hostapd wpa_supplicant udhcpc; do
+		[ -r /var/run/$p.pid ] && kill $(cat /var/run/$p.pid) 2>/dev/null
+		rm -f /var/run/$p.pid
+	done
+	/etc/init.d/S80dnsmasq stop >/dev/null 2>&1
+	sleep 0.5
+	ip addr flush dev wlan0 2>/dev/null
+	ip link set wlan0 down 2>/dev/null
+}
+
+case "$1" in
+# in the background: module, firmware and hostapd take ~3 s, the UI is up first
+start) start </dev/null >/dev/null 2>&1 & ;;
+stop) stop ;;
+restart) stop; sleep 1; start ;;
+*) echo "Usage: $0 {start|stop|restart}" >&2; exit 1 ;;
+esac

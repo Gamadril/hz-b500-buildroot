@@ -1,0 +1,22 @@
+From: hz-b500 <hz-b500@localhost>
+Subject: [PATCH] drm/panel: simple: panel-dpi: optional bits-per-color
+
+panel-dpi cannot describe its colour depth, so display controllers never
+learn that a panel is 6-bit. An optional "bits-per-color" sets bpc and the
+RGB666/RGB888 bus format; sun4i-tcon then enables its dithering (FRM).
+---
+diff -Naur a/drivers/gpu/drm/panel/panel-simple.c b/drivers/gpu/drm/panel/panel-simple.c
+--- a/drivers/gpu/drm/panel/panel-simple.c	2026-12-02 14:32:25.020148204 +0100
++++ b/drivers/gpu/drm/panel/panel-simple.c	2026-12-02 14:32:25.034235032 +0100
+@@ -470,6 +470,11 @@
+ 	of_property_read_u32(np, "width-mm", &desc->size.width);
+ 	of_property_read_u32(np, "height-mm", &desc->size.height);
+ 
++	/* Optional colour depth: a 6-bit panel gets RGB666, so the TCON dithers */
++	if (!of_property_read_u32(np, "bits-per-color", &desc->bpc))
++		desc->bus_format = desc->bpc == 6 ? MEDIA_BUS_FMT_RGB666_1X18 :
++						    MEDIA_BUS_FMT_RGB888_1X24;
++
+ 	/* Extract bus_flags from display_timing */
+ 	bus_flags = 0;
+ 	vm.flags = timing->flags;

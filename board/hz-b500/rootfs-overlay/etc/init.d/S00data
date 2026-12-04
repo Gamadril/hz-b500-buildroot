@@ -1,0 +1,18 @@
+#!/bin/sh
+# The root file system is read-only (no journal recovery after a power cut);
+# settings live on the data partition (p3, ext4, small journal) at /data.
+# Missing files are seeded from the factory defaults in /etc/default.
+case "$1" in
+start)
+	mountpoint -q /data ||
+		mount -t ext4 -o noatime /dev/mmcblk0p3 /data ||
+		{ echo "data: cannot mount /dev/mmcblk0p3, settings are not kept" >&2; exit 1; }
+	for f in ab5301b vehicle; do
+		[ -e /data/$f ] || cp /etc/default/$f /data/$f
+	done
+	;;
+stop)
+	sync
+	;;
+*) echo "Usage: $0 {start|stop}" >&2; exit 1 ;;
+esac

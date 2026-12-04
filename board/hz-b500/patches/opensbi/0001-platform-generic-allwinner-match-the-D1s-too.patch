@@ -1,0 +1,16 @@
+From: hz-b500 <hz-b500@localhost>
+Subject: [PATCH] platform: generic: allwinner: match the D1s too
+
+The D1s has the same C906 core and PPU as the D1. Without the match, a
+D1s board gets no C9xx PMU counters and no PPU-based HSM/idle states.
+---
+--- a/platform/generic/allwinner/sun20i-d1.c	2026-12-02 08:12:21.689643894 +0100
++++ b/platform/generic/allwinner/sun20i-d1.c	2026-12-02 08:12:21.691703511 +0100
+@@ -226,6 +226,7 @@
+ 
+ static const struct fdt_match sun20i_d1_match[] = {
+ 	{ .compatible = "allwinner,sun20i-d1" },
++	{ .compatible = "allwinner,sun20i-d1s" },
+ 	{ },
+ };
+ 

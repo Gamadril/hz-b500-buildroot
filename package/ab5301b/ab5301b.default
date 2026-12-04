@@ -1,0 +1,12 @@
+# AB5301B companion settings (Tina: /etc/config/ab5301b).
+DEVICE=/dev/ttyS4
+VOLUME=18		# 0..20
+SPEAKER=0		# built-in speaker (line out is always on)
+MUTE=0
+FM=0		# FM transmitter (Settings > Sound: Output FM transmitter)
+FM_FREQ=8750	# 10 kHz units: 87.50 MHz
+SOURCE=sd		# local playback mode (F133 HPOUT -> AUX3)
+BLUETOOTH=1		# socket bridge for wireless Android Auto
+BT_POWER=0		# radio off at boot; Android Auto and BT Music switch it on
+AA_TEMPLATE=0000070700000a011200	# captured board templates
+B8_TEMPLATE=03838000040001

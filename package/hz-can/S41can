@@ -1,0 +1,18 @@
+#!/bin/sh
+# CAN bus: ESP32-C3 SLCAN bridge on UART3 (J6) -> SocketCAN can0.
+# The bridge listens only (no transmit) and opens CAN at 100 kbit/s itself.
+PID=/var/run/can-attach.pid
+case "$1" in
+start)
+	start-stop-daemon -S -b -m -p $PID -x /usr/bin/can-attach -- -b 750000 -n can0 /dev/ttyS3
+	;;
+stop)
+	start-stop-daemon -K -q -p $PID
+	;;
+restart)
+	"$0" stop; sleep 1; "$0" start
+	;;
+*)
+	echo "Usage: $0 {start|stop|restart}" >&2; exit 1
+	;;
+esac

@@ -1,0 +1,8 @@
+config BR2_PACKAGE_VEHICLE
+	bool "vehicle"
+	depends on BR2_PACKAGE_HZ_CAN
+	help
+	  HZ-B500 vehicle data service: decodes the car's CAN frames
+	  from can0 (Tina port decoder) into /var/run/vehicle/state and
+	  /var/run/vehicle/night, sends steering-wheel media keys via
+	  uinput and sets the system clock from the car.

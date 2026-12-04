@@ -1,0 +1,22 @@
+config BR2_PACKAGE_HZ_B500_BOOT0
+	bool "hz-b500-boot0"
+	depends on BR2_riscv && BR2_ARCH_IS_64
+	depends on BR2_PACKAGE_HOST_RUSTC_TARGET_ARCH_SUPPORTS # hz-pack
+	select BR2_PACKAGE_HOST_HZ_PACK
+	help
+	  Allwinner Boot0 (brandy-2.0 SPL) for the HZ-B500 (F133/D1s),
+	  SD card variant: DRAM, debug UART and SD init, then loads the
+	  TOC1 "melis-lzma" payload (OpenSBI, DTB, Linux) and the raw
+	  splash partition. Installs boot0_sdcard.fex into the images
+	  directory with the board's sys_config.fex values in its header.
+
+if BR2_PACKAGE_HZ_B500_BOOT0
+
+config BR2_PACKAGE_HZ_B500_BOOT0_SYS_CONFIG
+	string "sys_config.fex"
+	help
+	  FEX file with the DRAM, UART and SD card settings written into
+	  the Boot0 header. Empty: board/hz-b500/sys_config.fex of this
+	  BR2_EXTERNAL tree.
+
+endif

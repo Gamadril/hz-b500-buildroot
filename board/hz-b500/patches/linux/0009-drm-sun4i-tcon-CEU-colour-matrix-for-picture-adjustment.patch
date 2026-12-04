@@ -1,0 +1,119 @@
+From: hz-b500
+Subject: [PATCH] drm/sun4i: tcon: CEU colour matrix for picture adjustment
+
+sysfs "ceu" on the TCON: an RGB colour matrix with offsets (brightness,
+contrast, saturation, hue computed in user space), applied at once and
+again on every mode set.
+---
+diff -ruN a/drivers/gpu/drm/sun4i/sun4i_tcon.c b/drivers/gpu/drm/sun4i/sun4i_tcon.c
+--- a/drivers/gpu/drm/sun4i/sun4i_tcon.c	2026-12-04 14:53:37.813540855 +0100
++++ b/drivers/gpu/drm/sun4i/sun4i_tcon.c	2026-12-04 15:05:37.024394490 +0100
+@@ -716,10 +716,86 @@
+ 			   SUN4I_TCON_GCTL_IOMAP_TCON1);
+ }
+ 
++/*
++ * HZ-B500: TCON0 colour enhancement unit (CEU), used for picture adjustment
++ * (brightness, contrast, saturation, hue as one RGB matrix computed in user
++ * space). R' = Rr*R + Rg*G + Rb*B + Rc, likewise G' and B', clamped to 0..255;
++ * coefficients s13 with 1.0 = 0x100, offsets s19 with 16 per output level,
++ * both sign-magnitude (sign bit 12 / 18, as the vendor tcon_ceu_reg_corr).
++ * sysfs "ceu": "rr rg rb rc gr gg gb gc br bg bb bc" or "off".
++ */
++static void sun4i_tcon_ceu_apply(struct sun4i_tcon *tcon)
++{
++	int i;
++
++	if (!tcon->ceu_en) {
++		regmap_write(tcon->regs, SUN4I_TCON_CEU_CTL_REG, 0);
++		return;
++	}
++	for (i = 0; i < 12; i++) {
++		s32 v = tcon->ceu[i];
++		u32 sign = i % 4 == 3 ? BIT(18) : BIT(12);
++
++		regmap_write(tcon->regs, SUN4I_TCON_CEU_MUL_RR_REG + 4 * i,
++			     v < 0 ? sign | (u32)-v : (u32)v);
++	}
++	for (i = 0; i < 3; i++)
++		regmap_write(tcon->regs, SUN4I_TCON_CEU_RANGE_R_REG + 4 * i, 0xff);
++	regmap_write(tcon->regs, SUN4I_TCON_CEU_CTL_REG, BIT(31));
++}
++
++static ssize_t ceu_show(struct device *dev, struct device_attribute *attr, char *buf)
++{
++	struct sun4i_tcon *tcon = dev_get_drvdata(dev);
++	const s32 *v;
++
++	if (!tcon)
++		return -ENODEV;
++	if (!tcon->ceu_en)
++		return sysfs_emit(buf, "off\n");
++	v = tcon->ceu;
++	return sysfs_emit(buf, "%d %d %d %d %d %d %d %d %d %d %d %d\n", v[0], v[1], v[2],
++			  v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10], v[11]);
++}
++
++static ssize_t ceu_store(struct device *dev, struct device_attribute *attr,
++			 const char *buf, size_t len)
++{
++	struct sun4i_tcon *tcon = dev_get_drvdata(dev);
++	s32 v[12];
++	int i;
++
++	if (!tcon || !tcon->regs)
++		return -ENODEV;
++	if (sysfs_streq(buf, "off")) {
++		tcon->ceu_en = false;
++	} else {
++		if (sscanf(buf, "%d %d %d %d %d %d %d %d %d %d %d %d", &v[0], &v[1], &v[2],
++			   &v[3], &v[4], &v[5], &v[6], &v[7], &v[8], &v[9], &v[10], &v[11]) != 12)
++			return -EINVAL;
++		for (i = 0; i < 12; i++)
++			if (i % 4 == 3 ? (v[i] <= -16384 || v[i] >= 16384) :
++					 (v[i] <= -4096 || v[i] >= 4096))
++				return -ERANGE;
++		memcpy(tcon->ceu, v, sizeof(v));
++		tcon->ceu_en = true;
++	}
++	sun4i_tcon_ceu_apply(tcon);
++	return len;
++}
++static DEVICE_ATTR_RW(ceu);
++
++static struct attribute *sun4i_tcon_attrs[] = {
++	&dev_attr_ceu.attr,
++	NULL
++};
++ATTRIBUTE_GROUPS(sun4i_tcon);
++
+ void sun4i_tcon_mode_set(struct sun4i_tcon *tcon,
+ 			 const struct drm_encoder *encoder,
+ 			 const struct drm_display_mode *mode)
+ {
++	sun4i_tcon_ceu_apply(tcon);
+ 	switch (encoder->encoder_type) {
+ 	case DRM_MODE_ENCODER_DSI:
+ 		/* DSI is tied to special case of CPU interface */
+@@ -1590,6 +1666,7 @@
+ 	.driver		= {
+ 		.name		= "sun4i-tcon",
+ 		.of_match_table	= sun4i_tcon_of_table,
++		.dev_groups	= sun4i_tcon_groups,
+ 	},
+ };
+ module_platform_driver(sun4i_tcon_platform_driver);
+diff -ruN a/drivers/gpu/drm/sun4i/sun4i_tcon.h b/drivers/gpu/drm/sun4i/sun4i_tcon.h
+--- a/drivers/gpu/drm/sun4i/sun4i_tcon.h	2026-12-04 14:53:37.813625302 +0100
++++ b/drivers/gpu/drm/sun4i/sun4i_tcon.h	2026-12-04 15:05:37.024486615 +0100
+@@ -287,6 +287,10 @@
+ 
+ 	/* TCON list management */
+ 	struct list_head		list;
++
++	/* HZ-B500: colour enhancement (CEU) matrix, register units, from sysfs */
++	s32				ceu[12];
++	bool				ceu_en;
+ };
+ 
+ struct drm_bridge *sun4i_tcon_find_bridge(struct device_node *node);
