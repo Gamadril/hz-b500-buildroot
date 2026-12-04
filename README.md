@@ -11,6 +11,10 @@ The [Hackaday project](https://hackaday.io/project/205793-reverse-engineering-f1
 
 This should replace the [Tina Linux](https://github.com/Gamadril/hz-b500-linux) build.
 
+![home.png](pics/home.png)
+
+![sys.png](pics/sys.png)
+
 ## Features
 
 - **Boot without U-Boot**: Allwinner Boot0 (brandy-2.0 SPL, built from
