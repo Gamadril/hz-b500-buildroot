@@ -1,0 +1,8 @@
+# Bootlin riscv64-lp64d musl stable 2025.08-1 (GCC 14.3), pinned in
+# hz_b500_defconfig instead of Buildroot's Bootlin stable 2026.08-1: its
+# GCC 15.3 miscompiles pinctrl-sunxi's IRQ ack (1 << (hwirq % 32) becomes a
+# 64-bit sll without the "% 32"; PE10 = hwirq 106 writes 0), the touch IRQ
+# storms and the kernel disables it. GCC bug PR target/120368 (riscv.md
+# *<optab><GPR:mode>3_mask_1 prints sll instead of sllw for SImode on RV64).
+# From https://toolchains.bootlin.com/downloads/releases/toolchains/riscv64-lp64d/tarballs/riscv64-lp64d--musl--stable-2025.08-1.sha256
+sha256  2c5155ce133c9c8dddde8f69b0715aa07e0520d99b1fd0131d915357c6fbce39  riscv64-lp64d--musl--stable-2025.08-1.tar.xz

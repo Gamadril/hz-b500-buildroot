@@ -60,17 +60,30 @@ external.desc, external.mk, Config.in
 
 ## Build
 
-Requires an unmodified Buildroot 2026.08.2 next to (or anywhere outside of)
+Requires an unmodified Buildroot 2026.11 next to (or anywhere outside of)
 this tree.
 
 ```sh
-wget https://buildroot.org/downloads/buildroot-2026.08.2.tar.xz
-tar xf buildroot-2026.08.2.tar.xz
+wget https://buildroot.org/downloads/buildroot-2026.11.tar.xz
+tar xf buildroot-2026.11.tar.xz
 git clone <this repository> hz-b500
-cd buildroot-2026.08.2
+cd buildroot-2026.11
 make BR2_EXTERNAL=../hz-b500 hz_b500_defconfig
 make
 ```
+
+**Toolchain: keep GCC 14.** Buildroot 2026.11's default Bootlin toolchain
+(stable 2026.08-1) ships GCC 15.3, which miscompiles some 32-bit shifts on
+RV64 ([GCC PR target/120368](https://gcc.gnu.org/bugzilla/show_bug.cgi?id=120368)):
+a shift with a masked count is emitted as the 64-bit `sll` instead of `sllw`.
+On this board that breaks the pin interrupt acknowledge in `pinctrl-sunxi`.
+The touch interrupt (PE10) is never cleared, the kernel disables it after an
+interrupt storm (`irq 120: nobody cared`) and the touchscreen is dead.
+`hz_b500_defconfig` therefore uses Bootlin stable 2025.08-1 (GCC 14.3) as a
+custom external toolchain (hash in
+`board/hz-b500/patches/toolchain-external-custom/`). Before switching to a
+newer toolchain, make sure its GCC has the fix and that
+`objdump -d vmlinux --disassemble=sunxi_pinctrl_irq_ack` shows `sllw`.
 
 The result is `output/images/sdcard.img`:
 
