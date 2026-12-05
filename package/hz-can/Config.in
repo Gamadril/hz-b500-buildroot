@@ -5,3 +5,18 @@ config BR2_PACKAGE_HZ_CAN
 	  HZ-B500 CAN bus: can-attach puts the SLCAN bridge on UART3
 	  (ESP32-C3, 750000 baud, listen-only) up as SocketCAN can0;
 	  started by /etc/init.d/S41can. can-utils (candump) for checks.
+	  can-fw updates the bridge firmware over the same UART.
+
+if BR2_PACKAGE_HZ_CAN
+
+config BR2_PACKAGE_HZ_CAN_BRIDGE_FIRMWARE
+	string "bridge firmware image"
+	help
+	  Path to the uart2can firmware.bin (pio run -e
+	  esp32c3_supermini). Installed as /usr/share/hz-can/uart2can.bin;
+	  at every start S41can confirms or rejects a pending image and
+	  updates the bridge over the UART when its running image
+	  differs (needs uart2can firmware with UART update, flashed
+	  once over USB). Empty: no automatic update.
+
+endif

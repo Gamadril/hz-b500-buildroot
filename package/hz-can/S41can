@@ -1,10 +1,24 @@
 #!/bin/sh
 # CAN bus: ESP32-C3 SLCAN bridge on UART3 (J6) -> SocketCAN can0.
 # The bridge listens only (no transmit) and opens CAN at 100 kbit/s itself.
+# Before can0 comes up, can-fw confirms or rejects a pending bridge firmware
+# and updates the bridge when it does not run the shipped image (log: syslog).
+# Manual update: S41can firmware FILE
 PID=/var/run/can-attach.pid
+TTY=/dev/ttyS3
+FW=/usr/share/hz-can/uart2can.bin
+
+attach() {
+	start-stop-daemon -S -b -m -p $PID -x /usr/bin/can-attach -- -b 750000 -n can0 $TTY
+}
+
 case "$1" in
 start)
-	start-stop-daemon -S -b -m -p $PID -x /usr/bin/can-attach -- -b 750000 -n can0 /dev/ttyS3
+	if [ -r $FW ]; then
+		( can-fw $TTY sync $FW 2>&1 | logger -t can-fw; attach ) &
+	else
+		attach
+	fi
 	;;
 stop)
 	start-stop-daemon -K -q -p $PID
@@ -12,7 +26,14 @@ stop)
 restart)
 	"$0" stop; sleep 1; "$0" start
 	;;
+firmware)
+	[ -r "$2" ] || { echo "Usage: $0 firmware FILE" >&2; exit 1; }
+	"$0" stop; sleep 1
+	can-fw $TTY update "$2"; ret=$?
+	attach
+	exit $ret
+	;;
 *)
-	echo "Usage: $0 {start|stop|restart}" >&2; exit 1
+	echo "Usage: $0 {start|stop|restart|firmware FILE}" >&2; exit 1
 	;;
 esac

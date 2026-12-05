@@ -117,6 +117,15 @@ the car's frames on `can0`, which loop back to `vehicled`:
 `adb push tools/can-sim.sh /tmp/ && adb shell sh /tmp/can-sim.sh dash 20`
 (modes: `dash`, `speed`, `body`, `frames`; see the script header).
 
+CAN adapter firmware (ESP32-C3 uart2can bridge, UART update with rollback):
+set `BR2_PACKAGE_HZ_CAN_BRIDGE_FIRMWARE` to its `firmware.bin` and S41can
+brings the adapter to that image at boot (`can-fw ... sync`, log in syslog).
+By hand: `adb push firmware.bin /tmp/ && adb shell /etc/init.d/S41can firmware
+/tmp/firmware.bin`; `can-fw /dev/ttyS3 info` (with S41can stopped) shows the
+running image. The adapter needs a firmware with UART update flashed once
+over USB. Host check: `python3 package/hz-can/test/can-fw-test.py can-fw`
+(a host build of `package/hz-can/src/can-fw.c`).
+
 ## Notes
 
 - Mainline DRM has no colour controls; the picture settings use the TCON
