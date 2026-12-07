@@ -415,12 +415,15 @@ static void vol_cb(lv_event_t *e)
  * (the AB5301B's own, "ab5301b fm on", speaker off; frequency row below).
  * Line out always plays.
  */
-enum { OUT_SPEAKER, OUT_LINE, OUT_CAR_BT, OUT_FM };
+enum { OUT_SPEAKER, OUT_LINE, OUT_FM, OUT_CAR_BT };	/* Car Bluetooth last: only with HZ_AA */
 
 static int out_current(void)
 {
-	return ab.fm ? OUT_FM : file_get(UI_CONF, "car_bt", 0) == 1 ? OUT_CAR_BT :
-	       ab.speaker ? OUT_SPEAKER : OUT_LINE;
+#ifdef HZ_AA
+	if (!ab.fm && file_get(UI_CONF, "car_bt", 0) == 1)
+		return OUT_CAR_BT;
+#endif
+	return ab.fm ? OUT_FM : ab.speaker ? OUT_SPEAKER : OUT_LINE;
 }
 
 static void select_category(enum category c);
@@ -471,7 +474,11 @@ static void s_output(int y)
 {
 	lv_obj_t *row = s_row("Output", y, 68), *dd = lv_dropdown_create(row), *list;
 
-	lv_dropdown_set_options_static(dd, "Speaker\nLine out\nCar Bluetooth\nFM transmitter");
+#ifdef HZ_AA
+	lv_dropdown_set_options_static(dd, "Speaker\nLine out\nFM transmitter\nCar Bluetooth");
+#else
+	lv_dropdown_set_options_static(dd, "Speaker\nLine out\nFM transmitter");
+#endif
 	lv_dropdown_set_selected(dd, out_current());
 	lv_obj_set_size(dd, 240, 46);
 	lv_obj_align(dd, LV_ALIGN_RIGHT_MID, -10, 0);
@@ -546,6 +553,7 @@ static void bl_preset(lv_event_t *e, int *preset, int night, const char *key)
 static void bl_cb(lv_event_t *e) { bl_preset(e, &bl_day, 0, "brightness"); }
 static void bl_dim_cb(lv_event_t *e) { bl_preset(e, &bl_dimmed, 1, "dimmed_brightness"); }
 
+#ifdef HZ_VEHICLE
 /* follows /var/run/vehicle/night (written by vehicled on a change) */
 static void night_tick(lv_timer_t *t)
 {
@@ -558,6 +566,7 @@ static void night_tick(lv_timer_t *t)
 			bl_apply();
 	}
 }
+#endif
 
 /* one request on the ab5301b control socket, no helper process */
 static int ab_request(const char *req, char *reply, size_t n)
@@ -1132,10 +1141,16 @@ static void wifi_pane(void)
 		}
 		value_row("Password", 2, *psk ? psk : "set up at the next start");
 		value_row("Address", 3, "192.168.43.1");
+#ifdef HZ_AA
 		note("Access point for wireless Android Auto. A PC that joins it\n"
 		     "reaches ADB with: adb connect 192.168.43.1:5555\n"
 		     "Switch on to join a local network instead (no wireless\n"
 		     "Android Auto meanwhile).", 290);
+#else
+		note("A PC that joins this access point reaches ADB with:\n"
+		     "adb connect 192.168.43.1:5555\n"
+		     "Switch on to join a local network instead.", 290);
+#endif
 		return;
 	}
 	r = s_row("Status", 76, 66);
@@ -1153,8 +1168,12 @@ static void wifi_pane(void)
 	lv_obj_center(label(b, "Search", f_s17, TEXT));
 	lv_obj_add_event_cb(b, wifi_scan_cb, LV_EVENT_CLICKED, NULL);
 	wf_list = box(s_pane, 0, 216, PANE_W - 16, 4 * 52);
+#ifdef HZ_AA
 	note("ADB from a PC here: adb connect <address>:5555 (no login).\n"
 	     "Wireless Android Auto needs the access point: switch off.", 438);
+#else
+	note("ADB from a PC here: adb connect <address>:5555 (no login).", 438);
+#endif
 	wifi_read_scan();
 	wifi_list();
 	wifi_scan();
@@ -1360,9 +1379,13 @@ static void select_category(enum category c)
 		if (ab.fm)
 			s_slider("FM frequency", 334, 875, 1080, ab.fm_freq / 10, fm_freq_cb, fmt_mhz);
 		else
+#ifdef HZ_AA
 			note("Line out always plays. Car Bluetooth: once Android Auto shows, this\n"
 			     "unit drops Bluetooth and the phone plays media and calls through the\n"
 			     "car (from the next Android Auto start).", 344);
+#else
+			note("Line out always plays.", 344);
+#endif
 		break;
 	case C_PHONES:
 		phones_pane();
@@ -1372,12 +1395,14 @@ static void select_category(enum category c)
 		break;
 	case C_BACKLIGHT:
 		s_slider("Brightness", 0, 16, 255, bl_day, bl_cb, fmt_bl);
+#ifdef HZ_VEHICLE
 		s_slider("Dimmed brightness (headlights on)", 150, 16, 255, bl_dimmed, bl_dim_cb, fmt_bl);
 		note(bl_night ? "Headlights are on: the dimmed brightness is active."
 			      : "Headlights are off: the normal brightness is active.", 300);
 		note("Switches automatically with the car's headlights (CAN). Without\n"
 		     "CAN data the last setting stays. A slider shows its value while\n"
 		     "moved and 1 s after, then the active brightness returns.", 340);
+#endif
 		break;
 	case C_PICTURE:
 		picture_pane();
@@ -1482,6 +1507,7 @@ static void open_settings(lv_event_t *e)
  */
 static void set_text(lv_obj_t *l, const char *text);
 
+#ifdef HZ_VEHICLE
 enum { VP_BODY, VP_FULL, VP_LF, VP_RF, VP_LR, VP_RR, VP_LOW, VP_HIGH, VP_LEFT, VP_RIGHT, VP_COUNT };
 static const struct { const char *name; int w, x, y; } vp_art[VP_COUNT] = {
 	{ "body", 75, 123, 60 }, { "body_full", 75, 123, 60 },
@@ -1610,6 +1636,7 @@ static void vehicle_panel(lv_obj_t *parent)
 	lv_obj_add_event_cb(panel, vp_delete, LV_EVENT_DELETE, vp);
 	vp_update(vp->timer);
 }
+#endif
 
 /*
  * Bluetooth follows the app, as with the stock unit's wired-only mode plus:
@@ -1639,6 +1666,7 @@ static void ab_cmd(const char *cmd)
 #define AA_VISIBLE "/var/run/android-auto/visible"
 #define AA_EXCLUDE "/var/run/android-auto/exclude"
 #define BUBBLE 76
+static lv_obj_t *pdc_panel;
 
 /*
  * PDC overlay (the Tina HMI's, Melis geometry): opaque, full screen on the
@@ -1647,11 +1675,12 @@ static void ab_cmd(const char *cmd)
  * per sensor four arc bands around (512,300), outer radius 315..420, 35 px
  * wide: red up to 10 cm, yellow up to 50, green below 100 and 200 cm.
  */
+#ifdef HZ_VEHICLE
 static const char *const pdc_key[8] = {
 	"pdc_front_left_cm", "pdc_front_middle_left_cm", "pdc_front_middle_right_cm", "pdc_front_right_cm",
 	"pdc_rear_right_cm", "pdc_rear_middle_right_cm", "pdc_rear_middle_left_cm", "pdc_rear_left_cm" };
 static const int pdc_angle[8] = { 330, 345, 0, 15, 150, 165, 180, 195 };	/* 0 = right, clockwise */
-static lv_obj_t *pdc_panel, *pdc_arc[8][4];
+static lv_obj_t *pdc_arc[8][4];
 static int pdc_cm[8];
 
 static uint32_t pdc_color(int cm, int band)
@@ -1726,8 +1755,10 @@ static void pdc_build(void)
 	lv_obj_add_flag(pdc_panel, LV_OBJ_FLAG_HIDDEN);
 	lv_timer_create(pdc_tick, 200, NULL);
 }
+#endif
 
 static lv_obj_t *pair_dlg;
+#ifdef HZ_AA
 static lv_obj_t *aa_wait, *aa_scr, *aa_bubble, *aa_menu, *aa_popup;
 static bool aa_car_bt;		/* this session: sound via the car's Bluetooth */
 static uint32_t aa_popup_until, aa_stop_at;
@@ -1788,6 +1819,8 @@ static void aa_publish(void)
 	}
 }
 
+#endif
+
 static lv_obj_t *round_button(lv_obj_t *parent, int size, uint32_t icon)
 {
 	lv_obj_t *b = lv_button_create(parent);
@@ -1806,6 +1839,7 @@ static lv_obj_t *round_button(lv_obj_t *parent, int size, uint32_t icon)
 	return b;
 }
 
+#ifdef HZ_AA
 static void aa_close_popup(void)
 {
 	if (aa_popup) {
@@ -2079,6 +2113,7 @@ static void open_android_auto(lv_event_t *e)
 		fprintf(stderr, "hz-ui: cannot start aa-headunit\n");
 	aa_state = AA_WAIT;
 }
+#endif
 
 /* BT Music: AB5301B A2DP/AVRCP, metadata and state from "ab5301b bt" */
 static lv_obj_t *btm_phone, *btm_title, *btm_artist, *btm_info, *btm_play;
@@ -2219,10 +2254,13 @@ static void open_bt_music(lv_event_t *e)
 	(void)e;
 	ab_cmd("bluetooth on\n");
 	ab_cmd("source bt-music\n");
-	vehicle_panel(scr);
-
 	card = lv_obj_create(scr);
+#ifdef HZ_VEHICLE
+	vehicle_panel(scr);
 	lv_obj_set_pos(card, 368, 84);
+#else
+	lv_obj_set_pos(card, (1024 - 640) / 2, 84);
+#endif
 	lv_obj_set_size(card, 640, 484);
 	lv_obj_set_style_radius(card, 28, 0);
 	lv_obj_set_style_bg_color(card, lv_color_hex(0x111a2a), 0);
@@ -2903,7 +2941,9 @@ static void open_music(lv_event_t *e)
 	mu_cur = -1;
 	pl_count = 0;
 	t1 = tick_ms();
+#ifdef HZ_VEHICLE
 	vehicle_panel(scr);			/* as on the home view */
+#endif
 	mu_browser = lv_obj_create(scr);	/* over it: the file browser */
 	lv_obj_remove_style_all(mu_browser);
 	lv_obj_set_pos(mu_browser, 0, 64);
@@ -3350,6 +3390,7 @@ static void open_video(lv_event_t *e)
 
 /* ------------------------------------------------ dashboard */
 /* the instrument cluster (dashboard.c) below the header, fed from vehicled */
+#ifdef HZ_VEHICLE
 static lv_timer_t *db_timer;
 
 static void db_tick(lv_timer_t *t)
@@ -3392,17 +3433,22 @@ static void open_dashboard(lv_event_t *e)
 	db_tick(NULL);
 	lv_screen_load_anim(scr, LV_SCR_LOAD_ANIM_MOVE_LEFT, SLIDE_MS, 0, false);
 }
+#endif
 
 static const struct {
 	const char *name;
 	uint32_t icon, col;
 	lv_event_cb_t open;
 } tiles[] = {
+#ifdef HZ_VEHICLE
 	{ "Dashboard", 0xF0E4, 0xff9500, open_dashboard },		/* dashboard */
+#endif
 	{ "Music", 0xF001, 0xaf52de, open_music },		/* music */
 	{ "Video", 0xF04B, 0xeb2846, open_video },		/* play */
 	{ "BT Music", 0xF293, 0x30b0c7, open_bt_music },	/* bluetooth */
+#ifdef HZ_AA
 	{ "Android Auto", 0xF1B9, 0x34c759, open_android_auto },	/* car */
+#endif
 	{ "Settings", 0xF013, 0x1e82ff, open_settings },	/* cog */
 };
 
@@ -3497,14 +3543,20 @@ static void build_home(void)
 	/* app tiles, 3 x 2, centered in the area right of the vehicle */
 	/* 3 x 3 grid (6 apps so far, the last row is free) */
 	const int size = 104, gx = 80, gy = 24, lh = 40, cols = 3, rows = 3;
+#ifdef HZ_VEHICLE
 	const int x0 = 360 + (664 - (cols * size + (cols - 1) * gx)) / 2;
+#else
+	const int x0 = (1024 - (cols * size + (cols - 1) * gx)) / 2;	/* full width */
+#endif
 	const int y0 = 64 + (536 - (rows * (size + lh) + (rows - 1) * gy)) / 2;
 
 	home = screen();
 	header(home, "Home");
 	clock_lbl = label(home, "--:--", f_text, TEXT);
 	lv_obj_align(clock_lbl, LV_ALIGN_TOP_RIGHT, -24, 18);
+#ifdef HZ_VEHICLE
 	vehicle_panel(home);
+#endif
 
 	for (unsigned i = 0; i < sizeof(tiles) / sizeof(tiles[0]); i++) {
 		int x = x0 + (i % cols) * (size + gx), y = y0 + (i / cols) * (size + lh + gy);
@@ -3542,8 +3594,11 @@ static void build_home(void)
 	clock_tick(NULL);
 	lv_timer_create(pair_tick, 1000, NULL);
 	pic_load();		/* picture adjustment (TCON CEU) */
+#ifdef HZ_VEHICLE
 	lv_timer_create(night_tick, 1000, NULL);
 	pdc_build();
+#endif
+#ifdef HZ_AA
 	aa_build();
 	lv_timer_create(aa_poll, 200, NULL);
 	/* a receiver left over from a previous hz-ui (restart, crash) would
@@ -3552,6 +3607,7 @@ static void build_home(void)
 		run("killall -INT aa-headunit 2>/dev/null");
 		ab_cmd("bluetooth off\n");
 	}
+#endif
 	lv_screen_load(home);
 }
 
@@ -3720,7 +3776,9 @@ int main(int argc, char **argv)
 	bl_dimmed = file_get(UI_CONF, "dimmed_brightness", 64);
 	bl_day = bl_day < 16 ? 16 : bl_day > 255 ? 255 : bl_day;
 	bl_dimmed = bl_dimmed < 16 ? 16 : bl_dimmed > 255 ? 255 : bl_dimmed;
+#ifdef HZ_VEHICLE
 	bl_night = read_int(VEHICLE_NIGHT, 0) == 1;
+#endif
 	bl_apply();
 	build_home();
 	if (argc > 1 && !strcmp(argv[1], "transition")) {

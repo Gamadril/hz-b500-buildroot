@@ -25,4 +25,9 @@ config BR2_PACKAGE_HZ_UI
 	  /dev/fb0, started at boot. Music and video from a USB stick
 	  through GStreamer.
 
+	  The car parts follow their packages, so without them the unit
+	  is a plain tablet: vehicle (car panel, Dashboard, parking
+	  sensors, headlight dimming) and android-auto (its tile and the
+	  "Car Bluetooth" output). Rebuild hz-ui after switching them.
+
 	  https://github.com/lvgl/lvgl

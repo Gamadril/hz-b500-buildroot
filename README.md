@@ -85,6 +85,19 @@ custom external toolchain (hash in
 newer toolchain, make sure its GCC has the fix and that
 `objdump -d vmlinux --disassemble=sunxi_pinctrl_irq_ack` shows `sllw`.
 
+The car parts are options (`make menuconfig`, External options › HZ-B500
+packages), all on in `hz_b500_defconfig`:
+
+| Option | Content |
+|---|---|
+| `vehicle` (needs `hz-can`) | CAN data; in the UI the car panel (home, BT Music, Music), Dashboard, parking-sensor overlay, headlight dimming |
+| `android-auto` | the receiver, its tile and the "Car Bluetooth" sound output |
+
+With both off (and `hz-can` too, if no CAN adapter) the unit is a plain
+tablet: Music, Video, BT Music and Settings, the tiles over the full width.
+hz-ui reads the choice at build time: `make hz-ui-dirclean all` after a
+change.
+
 The result is `output/images/sdcard.img`:
 
 | Offset | Content |

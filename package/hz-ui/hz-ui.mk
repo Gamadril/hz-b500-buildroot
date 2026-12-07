@@ -18,6 +18,11 @@ define HZ_UI_COPY_APP
 endef
 HZ_UI_POST_EXTRACT_HOOKS += HZ_UI_COPY_APP
 
+# the car parts follow their packages: vehicle (CAN data) and android-auto
+HZ_UI_DEFINES = \
+	$(if $(BR2_PACKAGE_VEHICLE),-DHZ_VEHICLE) \
+	$(if $(BR2_PACKAGE_ANDROID_AUTO),-DHZ_AA)
+
 # C906 scalar extensions (enabled by Boot0) and -O3: LVGL's copy into the
 # uncached framebuffer uses paired stores, 30 instead of 19 fps on a page
 # slide ("hz-ui transition": flush 8 instead of 22 ms per frame).
@@ -26,10 +31,18 @@ HZ_UI_OPT = -O3 -march=rv64gc_xtheadba_xtheadbb_xtheadbs_xtheadcondmov_xtheadmem
 
 define HZ_UI_BUILD_CMDS
 	$(TARGET_MAKE_ENV) $(MAKE) -C $(@D) -f Makefile.hz \
-		CC="$(TARGET_CC)" CFLAGS="$(TARGET_CFLAGS) $(HZ_UI_OPT) -I$(STAGING_DIR)/usr/include/freetype2 \
+		CC="$(TARGET_CC)" CFLAGS="$(TARGET_CFLAGS) $(HZ_UI_OPT) $(HZ_UI_DEFINES) -I$(STAGING_DIR)/usr/include/freetype2 \
 		$$($(PKG_CONFIG_HOST_BINARY) --cflags gstreamer-1.0)" \
 		LDFLAGS="$(TARGET_LDFLAGS)" LDLIBS="$$($(PKG_CONFIG_HOST_BINARY) --libs gstreamer-1.0)" hz-ui
 endef
+
+ifeq ($(BR2_PACKAGE_VEHICLE),y)
+define HZ_UI_INSTALL_VEHICLE
+	$(INSTALL) -d $(TARGET_DIR)/usr/share/hz-ui/vehicle
+	$(INSTALL) -m 0644 $(HZ_UI_PKGDIR)/files/vehicle/*.png \
+		$(TARGET_DIR)/usr/share/hz-ui/vehicle/
+endef
+endif
 
 define HZ_UI_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0755 $(@D)/hz-ui $(TARGET_DIR)/usr/bin/hz-ui
@@ -39,9 +52,7 @@ define HZ_UI_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/share/hz-ui/noto-core.txt
 	$(INSTALL) -D -m 0644 $(HZ_UI_PKGDIR)/files/fontawesome-webfont.ttf \
 		$(TARGET_DIR)/usr/share/hz-ui/fontawesome-webfont.ttf
-	$(INSTALL) -d $(TARGET_DIR)/usr/share/hz-ui/vehicle
-	$(INSTALL) -m 0644 $(HZ_UI_PKGDIR)/files/vehicle/*.png \
-		$(TARGET_DIR)/usr/share/hz-ui/vehicle/
+	$(HZ_UI_INSTALL_VEHICLE)
 	$(INSTALL) -D -m 0755 $(HZ_UI_PKGDIR)/files/S00hz-ui \
 		$(TARGET_DIR)/etc/init.d/S00hz-ui
 endef
