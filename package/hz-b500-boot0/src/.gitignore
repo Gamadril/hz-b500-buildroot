@@ -13,6 +13,8 @@ include/commit_info.h
 .module.common.mk
 *.elf
 *.lds
+# ... except the boot0 linker script, which is a source file
+!arch/riscv/cpu/riscv64/boot0.lds
 drivers/dram/sun8iw18p1/libchipid
 drivers/dram/sun50iw10p1/libchipid
 drivers/dram/sun50iw11p1/libchipid
