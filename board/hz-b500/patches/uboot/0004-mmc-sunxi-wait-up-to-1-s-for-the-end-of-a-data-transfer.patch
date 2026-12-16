@@ -1,0 +1,27 @@
+From: hz-b500 <hz-b500@localhost>
+Subject: [PATCH] mmc: sunxi: wait up to 1 s for the end of a data transfer
+
+After the data the card may hold busy while it programs: the SD spec
+allows 250 ms per write (500 ms for SDXC), the driver gave up after
+120 ms. The HZ-B500 Samsung 4 GB card takes longer on its first write
+after power-up; the write then failed and, as the controller was reset
+mid-transfer, the card hung.
+---
+diff --git a/drivers/mmc/sunxi_mmc.c b/drivers/mmc/sunxi_mmc.c
+index dcb7212b..67c2211e 100644
+--- a/drivers/mmc/sunxi_mmc.c
++++ b/drivers/mmc/sunxi_mmc.c
+@@ -418,7 +418,12 @@ static int sunxi_mmc_send_cmd_common(struct sunxi_mmc_priv *priv,
+ 		goto out;
+ 
+ 	if (data) {
+-		timeout_msecs = 120;
++		/*
++		 * Busy after the data: the SD spec allows 250 ms per write
++		 * (500 ms SDXC), and a card's first write after power-up can
++		 * take longer still. Only waits that long on a slow card.
++		 */
++		timeout_msecs = 1000;
+ 		debug("cacl timeout %x msec\n", timeout_msecs);
+ 		error = mmc_rint_wait(priv, mmc, timeout_msecs,
+ 				      data->blocks > 1 ?

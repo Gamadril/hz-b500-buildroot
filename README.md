@@ -48,10 +48,14 @@ This should replace the [Tina Linux](https://github.com/Gamadril/hz-b500-linux) 
 ```
 board/hz-b500/       board files: genimage, boot package, splash, sys_config,
                      kernel config, rootfs overlay, post-image script
+                     NOR dumper: nordump.cmd, uboot-nordumper.fragment,
+                     boot_package-/genimage-nordumper.cfg,
+                     post-image-nordumper.sh
 board/hz-b500/patches/
                      linux (DTS, codec, TCON, DRM splash takeover, ...),
-                     opensbi, gst1-plugins-bad/-good, android-tools, ssv6x5x
-configs/hz_b500_defconfig
+                     opensbi, uboot, gst1-plugins-bad/-good, android-tools,
+                     ssv6x5x
+configs/hz_b500_defconfig, hz_b500_nordumper_defconfig
 package/             ab5301b, android-auto, hz-b500-boot0, hz-can, hz-pack
                      (host tool: Boot0 header, TOC1, splash), hz-ui,
                      ssv6x5x, vehicle
@@ -139,6 +143,38 @@ running image. The adapter needs a firmware with UART update flashed once
 over USB. Host check: `python3 package/hz-can/test/can-fw-test.py can-fw`
 (a host build of `package/hz-can/src/can-fw.c`).
 
+## Dumping the SPI NOR
+
+A tiny image that boots from the SD card, reads the whole 16 MiB SPI NOR
+(stock firmware) and saves it on the card, for a backup without FEL, a USB
+cable, a serial adapter or Linux. U-Boot only: Boot0 and OpenSBI start
+U-Boot proper (mainline, with the D1 target added in `patches/uboot`)
+instead of Linux, and it runs `nordump.scr` from the card's FAT partition.
+
+```sh
+make BR2_EXTERNAL=../hz-b500 O=output-nordumper hz_b500_nordumper_defconfig
+make O=output-nordumper
+```
+
+| Image (`output-nordumper/images/`) | Backlight |
+|---|---|
+| `nor_dumper_backlight.img` | HZ-B500: on while dumping, off when finished |
+| `nor_dumper.img` | not touched (no GPIO access, for boards with unknown wiring) |
+
+Write either to a card like `sdcard.img` (about 18 MB: the free space of
+the FAT partition is not part of the file). p1 is a 40 MiB FAT16 partition
+labelled `NORDUMP`. U-Boot finds the flash size, reads the flash (up to
+32 MiB), writes `nordump.bin` and `nordump.log` (`result`, `error`, `size`,
+`sha256`) there and stops at its prompt. Nothing is written to the flash,
+and U-Boot keeps no environment anywhere. Progress and errors also go to
+UART0.
+
+Disconnect the power once the backlight goes off (or after a minute with
+the plain image) and copy `nordump.bin` from the `NORDUMP` partition on a
+PC; `nordump.log` says whether it worked. `dump_tool` and `img_tool` from
+[d1s-melis-tools](https://github.com/Gamadril/d1s-melis-tools) unpack it.
+The script is `board/hz-b500/nordump.cmd`.
+
 ## Notes
 
 - Mainline DRM has no colour controls; the picture settings use the TCON
@@ -157,6 +193,6 @@ This tree (board files, patches, packages, scripts) is licensed under the
 GNU General Public License version 2, see [LICENSE](LICENSE), unless a file
 or package says otherwise. Each package states its license in its `.mk`
 file (`*_LICENSE`):
-Boot0 GPL-2.0+, android-auto LGPL-3.0+, LVGL MIT, Noto Sans and
+Boot0 GPL-2.0+, U-Boot (NOR dumper only) GPL-2.0+, android-auto LGPL-3.0+, LVGL MIT, Noto Sans and
 FontAwesome OFL-1.1, the HZ-B500 packages and patches GPL-2.0. Buildroot
 itself is GPL-2.0.

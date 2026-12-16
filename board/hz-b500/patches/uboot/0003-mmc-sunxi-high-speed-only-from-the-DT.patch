@@ -1,0 +1,23 @@
+From: hz-b500 <hz-b500@localhost>
+Subject: [PATCH] mmc: sunxi: high speed only from the DT
+
+The driver always offers SD/MMC high speed, whatever the DT says. The
+HZ-B500 Samsung 4 GB card reads fine at 50 MHz high speed but fails every
+write ("mmc write failed") and is stuck afterwards; Boot0 and the kernel
+run it at default speed. Take high speed only from cap-sd-highspeed /
+cap-mmc-highspeed, which mmc_of_parse() already handles.
+---
+diff --git a/drivers/mmc/sunxi_mmc.c b/drivers/mmc/sunxi_mmc.c
+index b00f89ad..dcb7212b 100644
+--- a/drivers/mmc/sunxi_mmc.c
++++ b/drivers/mmc/sunxi_mmc.c
+@@ -688,7 +688,8 @@ static int sunxi_mmc_probe(struct udevice *dev)
+ 	cfg->name = dev->name;
+ 
+ 	cfg->voltages = MMC_VDD_32_33 | MMC_VDD_33_34;
+-	cfg->host_caps = MMC_MODE_HS_52MHz | MMC_MODE_HS;
++	/* High speed only from the DT (cap-sd-/cap-mmc-highspeed) */
++	cfg->host_caps = 0;
+ 	cfg->b_max = CONFIG_SYS_MMC_MAX_BLK_COUNT;
+ 
+ 	cfg->f_min = 400000;

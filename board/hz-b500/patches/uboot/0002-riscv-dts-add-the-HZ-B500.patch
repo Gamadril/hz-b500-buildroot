@@ -1,0 +1,115 @@
+From: hz-b500 <hz-b500@localhost>
+Subject: [PATCH] riscv: dts: add the HZ-B500
+
+Only what U-Boot needs on it: UART0 (PE2/PE3), the SD card at default
+speed and the 16 MiB SPI NOR with the stock firmware on SPI0, plus a
+board defconfig.
+---
+diff --git a/configs/hz_b500_defconfig b/configs/hz_b500_defconfig
+new file mode 100644
+index 00000000..1855b69a
+--- /dev/null
++++ b/configs/hz_b500_defconfig
+@@ -0,0 +1,20 @@
++CONFIG_RISCV=y
++CONFIG_DEFAULT_DEVICE_TREE="allwinner/sun20i-d1s-hz-b500"
++CONFIG_OF_UPSTREAM=y
++CONFIG_SYS_LOAD_ADDR=0x42800000
++CONFIG_HAS_CUSTOM_SYS_INIT_SP_ADDR=y
++CONFIG_CUSTOM_SYS_INIT_SP_ADDR=0x43e00000
++CONFIG_TARGET_SUN20I_D1=y
++CONFIG_ARCH_RV64I=y
++CONFIG_RISCV_SMODE=y
++CONFIG_SYS_MALLOC_LEN=0x220000
++CONFIG_MMC=y
++CONFIG_DM_MMC=y
++CONFIG_MMC_SUNXI=y
++CONFIG_CLK=y
++CONFIG_CLK_SUNXI=y
++CONFIG_CLK_SUN20I_D1=y
++CONFIG_PINCTRL=y
++CONFIG_PINCTRL_SUN20I_D1=y
++CONFIG_SYS_NS16550=y
++CONFIG_SYS_NS16550_SERIAL=y
+diff --git a/dts/upstream/src/riscv/allwinner/sun20i-d1s-hz-b500.dts b/dts/upstream/src/riscv/allwinner/sun20i-d1s-hz-b500.dts
+new file mode 100644
+index 00000000..0bd6c822
+--- /dev/null
++++ b/dts/upstream/src/riscv/allwinner/sun20i-d1s-hz-b500.dts
+@@ -0,0 +1,76 @@
++// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
++/*
++ * HZ-B500 (Allwinner F133-B / D1s), only what the NOR dumper needs: UART0,
++ * the SD card and the 16 MiB SPI NOR with the stock firmware.
++ */
++
++#include <dt-bindings/gpio/gpio.h>
++
++/dts-v1/;
++
++#include "sun20i-d1s.dtsi"
++#include "sun20i-common-regulators.dtsi"
++
++/ {
++	model = "HZ-B500";
++	compatible = "hz,hz-b500", "allwinner,sun20i-d1s";
++
++	aliases {
++		mmc0 = &mmc0;
++		serial0 = &uart0;
++		spi0 = &spi0;
++	};
++
++	chosen {
++		stdout-path = "serial0:115200n8";
++	};
++
++	memory@40000000 {
++		device_type = "memory";
++		reg = <0x40000000 0x4000000>;
++	};
++};
++
++&dcxo {
++	clock-frequency = <24000000>;
++};
++
++/* Default speed only, like Boot0 and the regular kernel */
++&mmc0 {
++	bus-width = <4>;
++	cd-gpios = <&pio 5 6 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>; /* PF6 */
++	disable-wp;
++	vmmc-supply = <&reg_vcc_3v3>;
++	pinctrl-0 = <&mmc0_pins>;
++	pinctrl-names = "default";
++	/delete-property/ cap-sd-highspeed;
++	status = "okay";
++};
++
++&pio {
++	uart0_pe2_pins: uart0-pe2-pins {
++		pins = "PE2", "PE3";
++		function = "uart0";
++		bias-pull-up;
++		bootph-all;	/* console before relocation */
++	};
++};
++
++/* PC2 clk, PC3 cs, PC4 mosi, PC5 miso; PC6/PC7 (wp/hold) pulled up */
++&spi0 {
++	pinctrl-0 = <&spi0_pins>;
++	pinctrl-names = "default";
++	status = "okay";
++
++	flash@0 {
++		compatible = "jedec,spi-nor";
++		reg = <0>;
++		spi-max-frequency = <50000000>;
++	};
++};
++
++&uart0 {
++	pinctrl-0 = <&uart0_pe2_pins>;
++	pinctrl-names = "default";
++	status = "okay";
++};

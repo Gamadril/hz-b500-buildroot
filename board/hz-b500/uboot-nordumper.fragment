@@ -1,0 +1,47 @@
+# NOR dumper (hz_b500_nordumper_defconfig), on top of hz_b500_defconfig
+# (patches/uboot): U-Boot proper, started by OpenSBI from the TOC1 slot
+# where Linux normally sits (0x40200000), runs nordump.scr from the FAT
+# partition (see nordump.cmd).
+# Not needed: no network, display, USB or EFI
+# CONFIG_EFI_LOADER is not set
+# CONFIG_TOOLS_MKEFICAPSULE is not set
+# CONFIG_NET is not set
+# CONFIG_VIDEO is not set
+# CONFIG_USB is not set
+CONFIG_SPI=y
+CONFIG_DM_SPI=y
+CONFIG_SPI_SUNXI=y
+CONFIG_SPI_FLASH=y
+CONFIG_DM_SPI_FLASH=y
+CONFIG_CMD_SF=y
+# Unlocking would rewrite the flash status register on "sf probe"
+# CONFIG_SPI_FLASH_UNLOCK_ALL is not set
+# No environment storage: never in the NOR, nor on the card
+CONFIG_ENV_IS_NOWHERE=y
+# CONFIG_ENV_IS_IN_SPI_FLASH is not set
+# CONFIG_ENV_IS_IN_FAT is not set
+# CONFIG_ENV_IS_IN_EXT4 is not set
+# CONFIG_ENV_IS_IN_MMC is not set
+# The chip model is unknown, so every common vendor table
+CONFIG_SPI_FLASH_EON=y
+CONFIG_SPI_FLASH_GIGADEVICE=y
+CONFIG_SPI_FLASH_ISSI=y
+CONFIG_SPI_FLASH_MACRONIX=y
+CONFIG_SPI_FLASH_SPANSION=y
+CONFIG_SPI_FLASH_STMICRO=y
+CONFIG_SPI_FLASH_WINBOND=y
+CONFIG_SPI_FLASH_XMC=y
+CONFIG_SPI_FLASH_XTX=y
+# Script language (if/for/test) and the card's MBR partition
+CONFIG_HUSH_PARSER=y
+CONFIG_DOS_PARTITION=y
+CONFIG_CMD_GPIO=y
+CONFIG_CMD_FAT=y
+CONFIG_FAT_WRITE=y
+CONFIG_CMD_SETEXPR=y
+CONFIG_CMD_EXPORTENV=y
+CONFIG_CMD_HASH=y
+CONFIG_SHA256=y
+CONFIG_BOOTDELAY=0
+CONFIG_USE_BOOTCOMMAND=y
+CONFIG_BOOTCOMMAND="fatload mmc 0:1 0x42800000 nordump.scr && source 0x42800000"

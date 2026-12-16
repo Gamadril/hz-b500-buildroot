@@ -1,0 +1,281 @@
+From: hz-b500 <hz-b500@localhost>
+Subject: [PATCH] riscv: add the Allwinner D1/D1s target (U-Boot proper)
+
+The D1/D1s is the RISC-V sibling of the R528/T113, whose drivers
+(clock, pinctrl, GPIO, MMC, SPI) mainline already has; only the target
+was missing. U-Boot proper only, started in S-mode by OpenSBI after the
+vendor Boot0 initialised the DRAM:
+
+- TARGET_SUN20I_D1 with board/allwinner/sun20i (DRAM from the DT,
+  clock_get_pll6() for the MMC driver) and include/configs/sun20i.h
+- asm/arch-sunxi for RISC-V links to the ARM headers
+- sunxi-u-boot.dtsi tags the console chain (CCU, PIO, UART0) for binding
+  before relocation; the upstream DTs carry no bootph tags
+- the sunxi driver gates accept TARGET_SUN20I_D1 next to ARCH_SUNXI,
+  the MMC clock divides PLL_PERIPH0 like on the R528
+- spi-sunxi casts its register address: RISC-V readl() takes a pointer
+---
+diff --git a/arch/riscv/Kconfig b/arch/riscv/Kconfig
+index c1b2890f..56573bef 100644
+--- a/arch/riscv/Kconfig
++++ b/arch/riscv/Kconfig
+@@ -53,6 +53,9 @@ config TARGET_SIPEED_MAIX
+ config TARGET_SPACEMIT_K1
+ 	bool "Support Spacemit K1 SoC"
+ 
++config TARGET_SUN20I_D1
++	bool "Support Allwinner D1/D1s boards (U-Boot proper only)"
++
+ config TARGET_STARFIVE_VISIONFIVE2
+ 	bool "Support StarFive VisionFive2 Board"
+ 	select BOARD_LATE_INIT
+@@ -109,6 +112,7 @@ config SPL_ZERO_MEM_BEFORE_USE
+ 	  Sifive core devices that uses L2 cache to store SPL.
+ 
+ # board-specific options below
++source "board/allwinner/sun20i/Kconfig"
+ source "board/andestech/ae350/Kconfig"
+ source "board/andestech/voyager/Kconfig"
+ source "board/aspeed/ibex_ast2700/Kconfig"
+diff --git a/arch/riscv/dts/sunxi-u-boot.dtsi b/arch/riscv/dts/sunxi-u-boot.dtsi
+new file mode 100644
+index 00000000..7d187915
+--- /dev/null
++++ b/arch/riscv/dts/sunxi-u-boot.dtsi
+@@ -0,0 +1,36 @@
++// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
++/*
++ * Allwinner D1/D1s: what U-Boot proper binds before relocation, for the
++ * serial console (included for CONFIG_SYS_SOC "sunxi"). Boards tag their
++ * UART pin group themselves.
++ */
++
++/ {
++	cpus {
++		bootph-all;
++	};
++
++	soc {
++		bootph-all;
++	};
++};
++
++&ccu {
++	bootph-all;
++};
++
++&cpu0 {
++	bootph-all;
++};
++
++&dcxo {
++	bootph-all;
++};
++
++&pio {
++	bootph-all;
++};
++
++&uart0 {
++	bootph-all;
++};
+diff --git a/arch/riscv/include/asm/arch-sunxi b/arch/riscv/include/asm/arch-sunxi
+new file mode 120000
+index 00000000..800c8f2f
+--- /dev/null
++++ b/arch/riscv/include/asm/arch-sunxi
+@@ -0,0 +1 @@
++../../../arm/include/asm/arch-sunxi
+\ No newline at end of file
+diff --git a/board/allwinner/sun20i/Kconfig b/board/allwinner/sun20i/Kconfig
+new file mode 100644
+index 00000000..b745627f
+--- /dev/null
++++ b/board/allwinner/sun20i/Kconfig
+@@ -0,0 +1,36 @@
++if TARGET_SUN20I_D1
++
++config SYS_BOARD
++	default "sun20i"
++
++config SYS_VENDOR
++	default "allwinner"
++
++config SYS_CPU
++	default "generic"
++
++config SYS_SOC
++	default "sunxi"
++
++config SYS_CONFIG_NAME
++	default "sun20i"
++
++config TEXT_BASE
++	default 0x40200000
++
++# The D1/D1s is the RISC-V sibling of the R528/T113 (same peripherals),
++# so it uses the sunxi drivers. U-Boot proper only, started in S-mode by
++# OpenSBI; the vendor Boot0 initialises the DRAM.
++config SUNXI_GEN_NCAT2
++	def_bool y
++
++config BOARD_SPECIFIC_OPTIONS # dummy
++	def_bool y
++	select GENERIC_RISCV
++	select MMC_SUNXI_HAS_NEW_MODE
++	select SUNXI_NEW_PINCTRL
++	select DM_GPIO
++	select DM_SERIAL
++	imply SUNXI_GPIO
++
++endif
+diff --git a/board/allwinner/sun20i/Makefile b/board/allwinner/sun20i/Makefile
+new file mode 100644
+index 00000000..f1ad896a
+--- /dev/null
++++ b/board/allwinner/sun20i/Makefile
+@@ -0,0 +1,3 @@
++# SPDX-License-Identifier: GPL-2.0+
++
++obj-y	+= board.o
+diff --git a/board/allwinner/sun20i/board.c b/board/allwinner/sun20i/board.c
+new file mode 100644
+index 00000000..41169288
+--- /dev/null
++++ b/board/allwinner/sun20i/board.c
+@@ -0,0 +1,28 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * Allwinner D1/D1s, U-Boot proper only. DRAM size comes from the device
++ * tree (arch/riscv/cpu/generic/dram.c), the drivers are the sunxi ones.
++ */
++
++#include <asm/io.h>
++#include <asm/arch/clock.h>
++
++/* PLL_PERIPH0 clock, used by the MMC driver (as clock_sun50i_h6.c) */
++unsigned int clock_get_pll6(void)
++{
++	void *const ccm = (void *)SUNXI_CCM_BASE;
++	u32 rval = readl(ccm + CCU_H6_PLL6_CFG);
++	int n = ((rval & CCM_PLL6_CTRL_N_MASK) >> CCM_PLL6_CTRL_N_SHIFT) + 1;
++	int div2 = ((rval & CCM_PLL6_CTRL_DIV2_MASK) >>
++		    CCM_PLL6_CTRL_DIV2_SHIFT) + 1;
++	int div1 = ((rval & CCM_PLL6_CTRL_P0_MASK) >>
++		    CCM_PLL6_CTRL_P0_SHIFT) + 1;
++
++	/* The register defines PLL6-2X or PLL6-4X, not plain PLL6 */
++	return 24000000 / 2 * n / div1 / div2;
++}
++
++int board_init(void)
++{
++	return 0;
++}
+diff --git a/drivers/clk/sunxi/Kconfig b/drivers/clk/sunxi/Kconfig
+index 1c1cc827..2b96f600 100644
+--- a/drivers/clk/sunxi/Kconfig
++++ b/drivers/clk/sunxi/Kconfig
+@@ -1,6 +1,6 @@
+ config CLK_SUNXI
+ 	bool "Clock support for Allwinner SoCs"
+-	depends on CLK && ARCH_SUNXI
++	depends on CLK && (ARCH_SUNXI || TARGET_SUN20I_D1)
+ 	select DM_RESET
+ 	select SPL_DM_RESET if SPL_CLK
+ 	default y
+diff --git a/drivers/gpio/Kconfig b/drivers/gpio/Kconfig
+index a11f3043..1a0d5945 100644
+--- a/drivers/gpio/Kconfig
++++ b/drivers/gpio/Kconfig
+@@ -459,7 +459,7 @@ config SPACEMIT_GPIO
+ 
+ config SUNXI_GPIO
+ 	bool "Allwinner GPIO driver"
+-	depends on ARCH_SUNXI
++	depends on ARCH_SUNXI || TARGET_SUN20I_D1
+ 	select SPL_STRTO if SPL
+ 	help
+ 	  Support the GPIO device in Allwinner SoCs.
+diff --git a/drivers/mmc/Kconfig b/drivers/mmc/Kconfig
+index f9f7aa5c..ef411545 100644
+--- a/drivers/mmc/Kconfig
++++ b/drivers/mmc/Kconfig
+@@ -804,7 +804,7 @@ config ZYNQ_HISPD_BROKEN
+ 
+ config MMC_SUNXI
+ 	bool "Allwinner sunxi SD/MMC Host Controller support"
+-	depends on ARCH_SUNXI
++	depends on ARCH_SUNXI || TARGET_SUN20I_D1
+ 	default y
+ 	help
+ 	  This selects support for the SD/MMC Host Controller on
+diff --git a/drivers/mmc/sunxi_mmc.c b/drivers/mmc/sunxi_mmc.c
+index 84f4e4c2..b00f89ad 100644
+--- a/drivers/mmc/sunxi_mmc.c
++++ b/drivers/mmc/sunxi_mmc.c
+@@ -97,7 +97,8 @@ static int mmc_set_mod_clk(struct sunxi_mmc_priv *priv, unsigned int hz)
+ 		 * like for the older SoCs. However we still have the hidden
+ 		 * divider of 2x, so compensate for that here.
+ 		 */
+-		if (IS_ENABLED(CONFIG_MACH_SUN8I_R528))
++		if (IS_ENABLED(CONFIG_MACH_SUN8I_R528) ||
++		    IS_ENABLED(CONFIG_TARGET_SUN20I_D1))
+ 			pll_hz /= 2;
+ 
+ 		/*
+diff --git a/drivers/pinctrl/sunxi/Kconfig b/drivers/pinctrl/sunxi/Kconfig
+index 54314992..30b2b827 100644
+--- a/drivers/pinctrl/sunxi/Kconfig
++++ b/drivers/pinctrl/sunxi/Kconfig
+@@ -1,6 +1,6 @@
+ # SPDX-License-Identifier: GPL-2.0
+ 
+-if ARCH_SUNXI
++if ARCH_SUNXI || TARGET_SUN20I_D1
+ 
+ config PINCTRL_SUNXI
+ 	select PINCTRL_FULL
+diff --git a/drivers/reset/Kconfig b/drivers/reset/Kconfig
+index db764ed5..7fca5585 100644
+--- a/drivers/reset/Kconfig
++++ b/drivers/reset/Kconfig
+@@ -179,7 +179,7 @@ config RESET_NPCM
+ 
+ config RESET_SUNXI
+ 	bool "RESET support for Allwinner SoCs"
+-	depends on DM_RESET && ARCH_SUNXI
++	depends on DM_RESET && (ARCH_SUNXI || TARGET_SUN20I_D1)
+ 	default y
+ 	help
+ 	  This enables support for common reset driver for
+diff --git a/drivers/spi/spi-sunxi.c b/drivers/spi/spi-sunxi.c
+index 4e91cf6b..e2a5aa5f 100644
+--- a/drivers/spi/spi-sunxi.c
++++ b/drivers/spi/spi-sunxi.c
+@@ -81,7 +81,7 @@
+ #define SUN4I_SPI_DEFAULT_RATE		1000000
+ #define SUN4I_SPI_TIMEOUT_MS		1000
+ 
+-#define SPI_REG(priv, reg)		((priv)->base + \
++#define SPI_REG(priv, reg)		(void *)(uintptr_t)((priv)->base + \
+ 					(priv)->variant->regs[reg])
+ #define SPI_BIT(priv, bit)		((priv)->variant->bits[bit])
+ #define SPI_CS(priv, cs)		(((cs) << SPI_BIT(priv, SPI_TCR_CS_SEL)) & \
+diff --git a/include/configs/sun20i.h b/include/configs/sun20i.h
+new file mode 100644
+index 00000000..a6a3e344
+--- /dev/null
++++ b/include/configs/sun20i.h
+@@ -0,0 +1,11 @@
++/* SPDX-License-Identifier: GPL-2.0+ */
++/* Allwinner D1/D1s, U-Boot proper only (see board/allwinner/sun20i) */
++#ifndef __CONFIG_H
++#define __CONFIG_H
++
++#define CFG_SYS_SDRAM_BASE	0x40000000
++
++/* UART input clock (APB1 = 24 MHz HOSC): the sunxi clocks report no rate */
++#define CFG_SYS_NS16550_CLK	24000000
++
++#endif /* __CONFIG_H */
